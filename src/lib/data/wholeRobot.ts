@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { loadRobotNumbers } from "@/lib/data/integration";
+import { hasCapability } from "@/lib/mode";
 import { bomModelRef } from "@/lib/model/build";
 import { newestCadVersionsOf } from "@/lib/onshape/insert";
 import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
@@ -18,6 +19,9 @@ const tabOf = (url: string | null) => {
   const r = url ? parseOnshapeUrl(url) : null;
   return r?.eid ? { did: r.did, eid: r.eid } : null;
 };
+
+// Insert and Update in the robot's assembly are every CAD member's (Harel, 2027-01-01).
+export const canMoveSystems = async (member: { isAdmin: boolean }) => member.isAdmin || (await hasCapability("sync")) || (await hasCapability("shape"));
 
 // The robot whose Final assembly is open. Robot A's and Robot B's share their documents as branches, so the workspace counts.
 export async function robotAt(ref: OnshapeRef, robotId: string): Promise<boolean> {

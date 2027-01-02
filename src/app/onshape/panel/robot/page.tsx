@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { getMember } from "@/lib/auth";
-import { loadRobotNow, loadWholeRobot, robotAt } from "@/lib/data/wholeRobot";
-import { hasCapability } from "@/lib/mode";
+import { canMoveSystems, loadRobotNow, loadWholeRobot, robotAt } from "@/lib/data/wholeRobot";
 import { robotClosed } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
+import { Said } from "../Head";
 import { PanelSignIn } from "../PanelSignIn";
 import { panelPlace } from "../place";
 import { RobotPage } from "./RobotPage";
@@ -17,23 +16,16 @@ export default async function PanelRobotPage({ searchParams }: { searchParams: P
   const params = await searchParams;
   const { ref, query } = panelPlace(params);
   const robotId = params.robotId ?? "";
-  const say = (body: React.ReactNode) => <div className="space-y-4 p-4 text-sm">{body}</div>;
+  const say = (body: React.ReactNode) => (
+    <Said title="Systems" query={query}>
+      {body}
+    </Said>
+  );
   const member = await getMember();
   if (!member) return say(<PanelSignIn />);
-  const back = (
-    <Link href={`/onshape/panel?${query}`} className="text-xs text-accent">
-      ← Back
-    </Link>
-  );
-  if (!isUuid(robotId) || !ref || !(await robotAt(ref, robotId)))
-    return say(
-      <>
-        {back}
-        <p className="text-muted">This opens on the robot&apos;s own assembly. Is this one it? Link it to the robot first, on the first page.</p>
-      </>,
-    );
-  if (await robotClosed(robotId)) return say(<>{back}<p className="text-muted">This project isn&apos;t open to you. Ask an admin on the website.</p></>);
-  const [robot, now, can] = await Promise.all([loadWholeRobot(robotId), loadRobotNow(robotId), member.isAdmin || hasCapability("sync").then(async (x) => x || (await hasCapability("shape")))]);
-  if (!robot) return say(back);
+  if (!isUuid(robotId) || !ref || !(await robotAt(ref, robotId))) return say("This opens on the robot's own assembly. If this is it, link it to the robot on the first page.");
+  if (await robotClosed(robotId)) return say("This project isn't open to you. Ask an admin on the website.");
+  const [robot, now, can] = await Promise.all([loadWholeRobot(robotId), loadRobotNow(robotId), canMoveSystems(member)]);
+  if (!robot) return say("That robot is gone.");
   return <RobotPage query={query} tab={`${ref.did}/${ref.wvmid}/${ref.eid}`} robot={robot} now={now} can={can} />;
 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import Link from "next/link";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
@@ -10,6 +10,7 @@ import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
 import { newestCadVersions } from "../insert-actions";
+import { Head, Said } from "../Head";
 import { PanelSignIn } from "../PanelSignIn";
 import { panelPlace } from "../place";
 import { InsertedHere } from "./InsertedHere";
@@ -35,26 +36,31 @@ export default async function PanelInsertPage({ searchParams }: { searchParams: 
   const member = await getMember();
   if (!member)
     return (
-      <div className="p-4 text-sm">
+      <Said title="Insert parts" query={query}>
         <PanelSignIn />
-      </div>
+      </Said>
     );
-  if (!ref?.eid) return <p className="p-4 text-sm text-muted">Open this panel from an Onshape Part Studio or assembly.</p>;
+  if (!ref?.eid)
+    return (
+      <Said title="Insert parts" query={query}>
+        Open this from an Onshape Part Studio or assembly.
+      </Said>
+    );
   const tab: Tab = params.tab === "shelf" || params.tab === "here" ? params.tab : "robot";
-  const robotParam = params.robotId && isUuid(params.robotId) ? params.robotId : null;
+  // The open tab's own robot, by its system too; another one is picked on the page.
+  const [own] = !params.robotId && isUuid(params.systemId ?? "") ? await db.select({ id: schema.systems.robotId }).from(schema.systems).where(eq(schema.systems.id, params.systemId!)) : [];
+  const robotParam = params.robotId && isUuid(params.robotId) ? params.robotId : (own?.id ?? null);
   const href = (t: Tab) => `/onshape/panel/insert?${query}${robotParam ? `&robotId=${robotParam}` : ""}${t === "robot" ? "" : `&tab=${t}`}`;
   return (
     <div className="flex min-h-dvh flex-col text-sm">
-      <div className="flex items-center gap-1 border-b border-border px-3 pt-3">
-        <Link href={`/onshape/panel?${query}`} className="mr-1 pb-2 text-xs text-accent">
-          ←
-        </Link>
+      <Head title="Insert parts" query={query} name={`into this ${kind === "partstudio" ? "Part Studio" : "assembly"}`} />
+      <nav className="flex gap-1 border-b border-line px-2">
         {TABS.map(([t, label]) => (
-          <Link key={t} href={href(t)} className={`-mb-px border-b-2 px-2 pb-2 text-xs font-semibold ${t === tab ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`} aria-current={t === tab ? "page" : undefined}>
+          <Link key={t} href={href(t)} className={`-mb-px flex min-h-10 items-center border-b-2 px-2 text-sm font-semibold ${t === tab ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`} aria-current={t === tab ? "page" : undefined}>
             {label}
           </Link>
         ))}
-      </div>
+      </nav>
       {tab === "here" ? (
         <div className="p-3">
           <InsertedHere query={query} rows={await insertedHere(ref.did, ref.eid)} />
@@ -74,16 +80,15 @@ async function robotTab(query: string, kind: "partstudio" | "assembly", readOnly
   if (!robotId)
     return (
       <div className="space-y-2 p-3">
-        <h1 className="text-lg font-bold text-fg">Which robot?</h1>
+        <h2 className="font-semibold">Which robot?</h2>
         {active.map((r) => (
-          <Link key={r.id} href={`/onshape/panel/insert?${query}&robotId=${r.id}`} className="btn flex min-h-11 w-full items-center active:scale-[0.98]">
+          <Link key={r.id} href={`/onshape/panel/insert?${query}&robotId=${r.id}`} translate="no" className="btn flex min-h-11 w-full items-center active:scale-[0.98]">
             {r.name}
           </Link>
         ))}
       </div>
     );
   const [review, parts, builtAt, finalAt, baseAt] = await Promise.all([loadRobotReview(robotId), modelPartsOfRobot(robotId), robotModelsBuiltAt(robotId), newestCadVersions(robotId, "final"), newestCadVersions(robotId, "basepart")]);
-  const robot = active.find((r) => r.id === robotId);
   // The picked parts' pictures in the list below the view (signed links, never cached).
   const ids = [...new Set(parts.map((p) => p.id))];
   const revs = ids.length ? await db.select({ id: schema.parts.id, rev: schema.parts.thumbnailRev }).from(schema.parts).where(and(inArray(schema.parts.id, ids), isNotNull(schema.parts.thumbnailRev))) : [];
@@ -92,7 +97,7 @@ async function robotTab(query: string, kind: "partstudio" | "assembly", readOnly
     <InsertFromRobot
       query={query}
       robotId={robotId}
-      robotName={robot?.name ?? "Robot"}
+      robots={active.some((r) => r.id === robotId) ? active : [{ id: robotId, name: "This robot" }, ...active]}
       target={kind}
       readOnly={readOnly}
       builtAt={builtAt}

@@ -15,7 +15,7 @@ export default hebrew({
   steps: [
     {
       title: "פתיחת Insert בחלונית",
-      body: `פתחו את ה-Part Studio או ה-assembly ב-**workspace** שלו ואת חלונית **OrbitBOM**. במסמך מקושר לחצו על האריח **Insert**; בכל אחר, לחצו **⤓ Insert parts from a robot or the shelf** למטה.
+      body: `פתחו את ה-Part Studio או ה-assembly ב-**workspace** שלו ואת חלונית **OrbitBOM**. במסמך מקושר לחצו **Insert parts**; בכל אחר, לחצו **Insert parts from a robot or the shelf** למטה.
 
 ל-Insert יש שלוש לשוניות: **From robot**, **From shelf** ו-**Inserted here**.`,
     },

@@ -18,29 +18,29 @@ export default hebrew({
       title: "פתיחת החלונית ב-Part Studio",
       body: `ב-Onshape, פתחו את ה-Part Studio של המערכת ב-**workspace** שלו (לא בגרסה) ולחצו על הסמל של **OrbitBOM** בקצה הימני.
 
-‏Part Studio שעוד לא קושר מראה **Sync as system Basepart**: *Shown in the system's Basepart 3D view. The BOM comes later, from its Final assembly.*`,
+‏Part Studio שעוד לא קושר שואל **What is this tab?**. לחצו **A system's Basepart**: *3D and comments. The BOM comes later, from its Final.*`,
     },
     {
       title: "בחירת הרובוט והמערכת",
       body: `בחרו את ה-**Robot**, ואז הקלידו את **System name** (למשל *Intake*). אם לרובוט יש מערכת שעד עכשיו יש לה רק Final, מופיעה גם רשימת **System**: בחרו בה כדי לתת למערכת הזו את ה-Basepart שלה.
 
-תחת **Geometry sketches**, סמנו את הסקיצות שתצוגות התלת-ממד צריכות לצייר (הקלידו שם כמו *Geometry* ולחצו **Tick** כדי לסמן את כולן בבת אחת). אפשר לשנות אותן אחר כך מהאריח **Geometry**.`,
+תחת **Geometry sketches**, סמנו את הסקיצות שתצוגות התלת-ממד צריכות לצייר (הקלידו שם כמו *Geometry* ולחצו **Tick** כדי לסמן את כולן בבת אחת). אפשר לשנות אותן אחר כך בכפתור **Geometry**.`,
     },
     {
       title: "לחצו Sync as system Basepart",
-      body: `לחצו **Sync as system Basepart** (כתוב *Syncing…*). החלונית עוברת לבית של ה-Basepart: בשורה הקטנה למעלה כתוב *Robot · Basepart*, עם האריחים **Update Basepart**, **Comment**, **View CAD** ו-**Insert**, וכפתור קטן **Geometry** ליד השם.
+      body: `לחצו **Sync as system Basepart** (כתוב *Syncing…*). החלונית עוברת לבית של ה-Basepart: שם המערכת למעלה ולידו *Basepart*, ואז **Update Basepart**, **Insert parts**, **Comments**, והכפתורים **CAD page** ו-**Geometry**.
 
 התלת-ממד של ה-Basepart מופיע בעמוד ה-CAD כשבוחרים **Basepart**.`,
     },
     {
       title: "אחר כך: להחליף אותו ב-assembly",
-      body: `כשהתכנון גדל ל-assembly **באותו מסמך Onshape**, פתחו את ה-assembly הזה ואת החלונית. היא מציעה רק **Replace as system Basepart**: *This assembly takes the place of the Basepart Part Studio. Its Geometry sketches stay.*
+      body: `כשהתכנון גדל ל-assembly **באותו מסמך Onshape**, פתחו את ה-assembly הזה ואת החלונית. היא מציעה **The system's Basepart**: *Takes its Part Studio's place. The Geometry sketches stay.*
 
 בדקו את הרובוט והמערכת שמופיעים, ואז לחצו **Replace as system Basepart**. תגובות שנכתבו על ה-Basepart נשארות איתו.`,
     },
     {
       title: "קישור ה-Final בשביל ה-BOM",
-      body: `ה-Final assembly נמצא בדרך כלל במסמך משלו. פתחו אותו, פתחו את החלונית והשתמשו ב-**Sync it as a system's Final**: בחרו את הרובוט, ואז את אותה מערכת ברשימת **System** (היא מופיעה כי יש לה Basepart אבל עוד אין Final) ולחצו **Sync as system Final**.
+      body: `ה-Final assembly נמצא בדרך כלל במסמך משלו. פתחו אותו, פתחו את החלונית ולחצו **A system's Final**: בחרו את הרובוט, ואז את אותה מערכת ברשימת **System** (היא מופיעה כי יש לה Basepart אבל עוד אין Final) ולחצו **Sync as system Final**.
 
 מעכשיו ה-BOM של המערכת מגיע מה-Final; ה-Basepart נשאר לתלת-ממד ולתגובות.`,
     },
@@ -50,7 +50,7 @@ export default hebrew({
     },
   ],
   tips: [
-    "מנהלים מקבלים גם **Or sync as robot Basepart** ו-**Replace as robot Basepart**: ‏Basepart לכל הרובוט במקום למערכת אחת. רק מנהלים יכולים לקבוע או לשנות את זה של הרובוט.",
+    "מנהלים מקבלים גם **The whole robot's Basepart**: ‏Basepart לכל הרובוט במקום למערכת אחת. רק מנהלים יכולים לקבוע או לשנות את זה של הרובוט.",
     "**Update Basepart** בבית החלונית של ה-Basepart מכניס שינויים מאוחרים לתלת-ממד שלו. ראו [עדכון ה-CAD או ה-Basepart](/tutorials/onshape/update-cad).",
     "סנכרון של Basepart לא יוצר חלקים ב-BOM, אז בטוח לעשות אותו מוקדם והרבה.",
   ],

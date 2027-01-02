@@ -3,6 +3,7 @@
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useActionState } from "react";
 import { linkAssembly, linkMainAssembly, setBatchLayoutsDocument } from "./actions";
+import { Choice } from "./Choice";
 import { SystemChoice, type ChoiceSystem } from "./SystemChoice";
 
 // An unlinked assembly outside any Basepart document: a system's or the robot's Final, the
@@ -16,7 +17,7 @@ export function LinkAssemblyForm({
   layoutsFor,
   onshapeConnected,
   isAdmin,
-  divided = false,
+  first = true,
   otherBranch,
 }: {
   assemblyUrl: string;
@@ -27,7 +28,7 @@ export function LinkAssemblyForm({
   layoutsFor: string[]; // robots whose Batch Layouts document this is
   onshapeConnected: boolean;
   isAdmin: boolean; // only admins can set the robot's Final
-  divided?: boolean; // below another form (Replace as robot Basepart)
+  first?: boolean; // the system's Final is open at first
   // The same tab is linked on another branch: "Robot B's Intake" (plan/onshape-branches.md).
   otherBranch?: { label: string; robotId: string | null; name: string | null };
 }) {
@@ -37,7 +38,7 @@ export function LinkAssemblyForm({
 
   if (!robots.length) return <p className="text-muted">Create a robot in OrbitParts first, then reopen this panel.</p>;
   return (
-    <div className={`space-y-6 ${divided ? "border-t border-line pt-5" : ""}`}>
+    <div className="space-y-2">
       {otherBranch && (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-warn">
           This is <strong>{otherBranch.label}</strong>, on another branch. Sync this branch as its own system below.
@@ -48,10 +49,19 @@ export function LinkAssemblyForm({
           ✓ Used as Batch Layouts document for {layoutsFor.join(", ")}
         </p>
       )}
+      <Choice title="A system's Final" sub="The system's BOM is read from it" open={first}>
+      <form action={action} className="space-y-3">
+        <SystemChoice robots={robots} systems={systems} idPrefix="final" robotId={otherBranch?.robotId ?? undefined} name={otherBranch?.name ?? undefined} />
+        {!onshapeConnected && <p className="text-warn">Connect Onshape on your OrbitParts profile page to pull the parts.</p>}
+        {state?.error && <p className="text-bad">{state.error}</p>}
+        <button className="btn-primary min-h-10 w-full justify-center active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.linkAssembly)}>
+          {pending ? "Linking and syncing…" : "Sync as system Final"}
+        </button>
+      </form>
+      </Choice>
       {isAdmin && (
+        <Choice title="The whole robot's Final" sub="The assembly with every system's Final in it">
         <form action={mainAction} className="space-y-3">
-          <h1 className="text-base font-semibold">Is this the whole robot&apos;s Final?</h1>
-          <p className="text-muted">Use it as the robot&apos;s Final assembly, with every system&apos;s Final in it.</p>
           <select name="robotId" aria-label="Robot" className="input" required>
             {robots.map((r) => (
               <option key={r.id} value={r.id}>
@@ -60,24 +70,14 @@ export function LinkAssemblyForm({
             ))}
           </select>
           {mainState?.error && <p className="text-bad">{mainState.error}</p>}
-          <button className="btn w-full active:scale-[0.98]" disabled={mainPending}>
+          <button className="btn min-h-10 w-full justify-center active:scale-[0.98]" disabled={mainPending}>
             {mainPending ? "Linking…" : "Sync as robot Final"}
           </button>
         </form>
+        </Choice>
       )}
-      <form action={action} className={isAdmin ? "space-y-3 border-t border-line pt-5" : "space-y-3"}>
-        <h2 className="text-base font-semibold">{isAdmin ? "Or sync it as a system's Final" : "Sync it as a system's Final"}</h2>
-        <p className="text-muted">The system&apos;s BOM is read from its Final assembly.</p>
-        <SystemChoice robots={robots} systems={systems} idPrefix="final" robotId={otherBranch?.robotId ?? undefined} name={otherBranch?.name ?? undefined} />
-        {!onshapeConnected && <p className="text-warn">Connect Onshape on your OrbitParts profile page to pull the parts.</p>}
-        {state?.error && <p className="text-bad">{state.error}</p>}
-        <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.linkAssembly)}>
-          {pending ? "Linking and syncing…" : "Sync as system Final"}
-        </button>
-      </form>
-      <form action={layoutsAction} className="space-y-3 border-t border-line pt-5">
-        <h2 className="text-base font-semibold">Or keep Fab batch layouts here</h2>
-        <p className="text-muted">Create layout in Onshape makes each batch&apos;s &quot;Batch - name&quot; assembly in this document.</p>
+      <Choice title="Batch Layouts" sub="Shop Fab puts each batch's layout in this document">
+      <form action={layoutsAction} className="space-y-3">
         {robots.length > 1 && (
           <select name="robotId" aria-label="Robot" className="input" required>
             {robots.map((r) => (
@@ -90,10 +90,11 @@ export function LinkAssemblyForm({
         {robots.length === 1 && <input type="hidden" name="robotId" value={robots[0].id} />}
         {layoutsState?.error && <p className="text-bad">{layoutsState.error}</p>}
         {layoutsState?.saved && !layoutsPending && <p className="text-ok">Saved.</p>}
-        <button className="btn w-full active:scale-[0.98]" disabled={layoutsPending}>
+        <button className="btn min-h-10 w-full justify-center active:scale-[0.98]" disabled={layoutsPending}>
           {layoutsPending ? "Saving…" : robots.length === 1 ? `Use this document for ${robots[0].name}'s Batch Layouts` : "Use this document for the robot's Batch Layouts"}
         </button>
       </form>
+      </Choice>
     </div>
   );
 }

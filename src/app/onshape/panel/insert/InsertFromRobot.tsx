@@ -1,6 +1,7 @@
 "use client";
 
 import { shortDay } from "@/lib/dates";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ModelCanvas, type PageMenu, type SceneTools, type ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { ModelToggle, type ModelKind } from "@/components/dashboard/ModelToggle";
@@ -26,7 +27,7 @@ const cameFrom = (n: Newest[string]) => `${n.label} (${n.bom ? "BOM" : "CAD"} up
 export function InsertFromRobot({
   query,
   robotId,
-  robotName,
+  robots,
   target,
   readOnly,
   builtAt,
@@ -36,7 +37,7 @@ export function InsertFromRobot({
 }: {
   query: string;
   robotId: string;
-  robotName: string;
+  robots: { id: string; name: string }[]; // to take from another one
   target: "partstudio" | "assembly";
   readOnly: boolean;
   builtAt: Record<ModelKind, string | null>;
@@ -44,6 +45,7 @@ export function InsertFromRobot({
   newest: Record<ModelKind, Newest>;
   systems: Sys[];
 }) {
+  const router = useRouter();
   const [kind, setKind] = useState<ModelKind>("final");
   const [model, setModel] = useState<ViewerModel | null | undefined>(undefined);
   const [isolated, setIsolated] = useState<string | null>(null);
@@ -167,22 +169,12 @@ export function InsertFromRobot({
   const ref: FrozenRef | null = newestOf?.bom ? { wvm: "v", wvmid: newestOf.versionId } : sys ? (kind === "basepart" ? sys.basepartRef : sys.modelRef) : null;
   const current: VersionPick | null = sys && ref ? { key: "current", label: "Current", at: null, entries: [{ owner: sys.id, ref }] } : null;
   const shownLabel = vt ? vt.a.label : newestOf ? cameFrom(newestOf) : sys ? "No Onshape version yet" : Object.values(newest[kind]).some((n) => n.bom) ? "Each system at its newest CAD update, or BOM update when it has no CAD one" : "Each system at its newest CAD update";
-  const cadHref = `/robots/${robotId}/cad-review?${isolated ? `system=${isolated}&` : ""}${kind === "basepart" ? "model=basepart" : ""}`;
   // A compare or Commit window from the tree's ⋮ just shows that version here.
   const show = (t: VersionTarget | null) => setVt(t ? { mode: "visit", a: t.a, b: null } : null);
 
   return (
     <VersionContext.Provider value={{ target: vt, show, kind, robotId, canDelete: false }}>
-      <div className="flex min-h-dvh flex-col gap-2 p-3 text-sm">
-        <div className="flex items-center justify-end gap-2">
-          <a href={cadHref} target="_blank" rel="noopener" className="btn min-h-9 px-2 text-xs active:scale-[0.98]">
-            Open CAD page ↗
-          </a>
-        </div>
-        <div>
-          <p className="text-xs text-muted">Insert into this {target === "partstudio" ? "Part Studio" : "assembly"}</p>
-          <h1 className="text-lg font-bold text-fg">{robotName}</h1>
-        </div>
+      <div className="flex flex-col gap-2 p-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           {builtAt.basepart && (
             <ModelToggle
@@ -195,7 +187,16 @@ export function InsertFromRobot({
               }}
             />
           )}
-          <select className="input min-h-9 min-w-0 flex-1" value={isolated ?? ""} onChange={(e) => isolate(e.target.value || null)} aria-label="Isolate a system">
+          {robots.length > 1 && (
+            <select className="input min-h-9 w-36 flex-1" value={robotId} onChange={(e) => router.push(`/onshape/panel/insert?${query}&robotId=${e.target.value}`)} aria-label="Robot" translate="no">
+              {robots.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select className="input min-h-9 w-36 flex-1" value={isolated ?? ""} onChange={(e) => isolate(e.target.value || null)} aria-label="Isolate a system">
             <option value="">Whole robot</option>
             {systems.map((s) => (
               <option key={s.id} value={s.id}>
@@ -204,10 +205,7 @@ export function InsertFromRobot({
             ))}
           </select>
         </div>
-        <p className="text-xs text-muted">
-          Showing: <span className="font-semibold text-fg">{shownLabel}</span>
-        </p>
-        <div className="relative h-[55dvh] min-h-64 overflow-hidden rounded-lg border border-border bg-surface">
+        <div className="relative h-[55dvh] min-h-64 overflow-hidden rounded-lg border border-line bg-surface">
           {shown ? (
             <ModelCanvas
               key={vt ? `v:${vt.a.key}` : `live:${kind}`}
@@ -232,9 +230,9 @@ export function InsertFromRobot({
         </div>
         {/* Each picked part below the view (Harel, 2026-11-21): picture, name, system, the version
             it would go in at, × to drop it; Insert sits with the list. */}
-        <div className="rounded-lg border border-border bg-surface">
+        <div className="rounded-lg border border-line bg-surface">
           <div className="flex items-center gap-2 p-1.5">
-            <span className="flex-1 pl-1 text-xs text-muted tabular-nums">{chosen.length ? `${chosen.length} part${chosen.length === 1 ? "" : "s"} picked` : "Click parts to pick them (click again to drop one), or drag a box; Esc clears."}</span>
+            <span className="flex-1 pl-1 text-xs text-muted tabular-nums">{chosen.length ? `${chosen.length} part${chosen.length === 1 ? "" : "s"} picked` : "Press parts to pick them, or drag a box."}</span>
             {chosen.length > 0 && (
               <>
                 <button type="button" className="btn min-h-9 px-2 text-xs active:scale-[0.98]" onClick={() => setChosen([])}>
@@ -247,7 +245,7 @@ export function InsertFromRobot({
             )}
           </div>
           {chosen.length > 0 && (
-            <ul className="max-h-56 divide-y divide-border overflow-y-auto border-t border-border">
+            <ul className="max-h-56 divide-y divide-line overflow-y-auto border-t border-line">
               {chosen.map((k) => {
                 const sid = systemOf.get(k);
                 const v = sid ? versionLabel(sid) : null;
@@ -277,6 +275,7 @@ export function InsertFromRobot({
             </ul>
           )}
         </div>
+        <p className="text-xs text-muted">{shownLabel}</p>
         {readOnly && <p className="text-xs text-warn">This tab is a version: open the workspace to insert.</p>}
         {result && (
           <div className={`rounded-lg border p-2 text-xs ${result.ok ? "border-emerald-500/40 bg-emerald-500/10 text-fg" : "border-red-500/40 bg-red-500/10 text-fg"}`} role="status">

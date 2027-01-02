@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/app/onshape/panel/UpdateTile.tsx (Update system window: Update BOM | Update CAD),
-// useModelUpdate.tsx (tile texts, notes), BasepartTile.tsx, src/components/versions/CadCommitWindow.tsx
+// Sources: src/app/onshape/panel/UpdateTile.tsx (Update BOM, Update CAD, Update Basepart),
+// useModelUpdate.tsx (tile texts, notes), src/components/versions/CadCommitWindow.tsx
 // (chips, Create version, sub-versions), src/app/(app)/versions-actions.ts (checkCad / commitCad
 // messages), src/components/review/VersionTree.tsx (sub-version branch), src/config/callCosts.ts.
 export default tutorial({
@@ -36,12 +36,12 @@ export default tutorial({
 > The BOM pages keep showing the BOM's own version of each system until the next Update BOM. Only the CAD page shows a CAD update before that.`,
   steps: [
     {
-      title: "Press Update system, then Update CAD",
-      body: `In the system's Final assembly, open the **OrbitBOM** panel and press **Update system**. In the window that opens, press **Update CAD** (*See what changed, then move the 3D views and the CAD version tree to now*).
+      title: "Press Update CAD",
+      body: `In the system's Final assembly, open the **OrbitBOM** panel and press **Update CAD** (*The 3D views and the CAD version tree*).
 
-The tile says *Checking Onshape for changes…* while OrbitParts compares the assembly with the last CAD update.`,
+The button says *Checking Onshape for changes…* while OrbitParts compares the assembly with the last CAD update.`,
       video: "update-cad/1",
-      shot: "onshape: on a linked system's panel home, press Update system; the window with Update BOM and Update CAD opens; hover Update CAD until its cost popup shows; end there (press it only on the Tutorial Demo document).",
+      shot: "onshape: on a linked system's panel home, hover Update CAD until its cost popup shows; end there (press it only on the Tutorial Demo document).",
     },
     {
       title: "Look through what changed",
@@ -74,9 +74,9 @@ A red **In Shop Fab now** band means the part is being made right now: tell the 
       title: "Commit CAD",
       body: `Press **Commit CAD**. It's all or nothing: every change in the list is taken.
 
-The tile then shows *Updating the 3D views…* while the 3D model and pictures are rebuilt in your browser. Keep the panel open until it says something like *CAD updated as V12 v1. 3D views updated (9 Onshape calls).*`,
+The button then shows *Updating the 3D views…* while the 3D model and pictures are rebuilt in your browser. Keep the panel open until it says something like *CAD updated as V12 v1. 3D views updated (9 Onshape calls).*`,
       video: "update-cad/4",
-      shot: "onshape: Tutorial Demo document only, with Harel's OK. Press Commit CAD; the window closes, the tile shows Updating the 3D views… then the CAD updated as … note; end on the note. Otherwise end with the pointer on Commit CAD.",
+      shot: "onshape: Tutorial Demo document only, with Harel's OK. Press Commit CAD; the window closes, the button shows Updating the 3D views… then the CAD updated as … note; end on the note. Otherwise end with the pointer on Commit CAD.",
     },
     {
       title: "Find it in the version tree",
@@ -88,7 +88,7 @@ The tile then shows *Updating the 3D views…* while the 3D model and pictures a
       title: "On a Basepart: Update Basepart",
       body: `A Basepart has no BOM, so its panel home has **Update Basepart** instead. It works the same way: a Commit window, **Create version** or a sub-version, then **Commit Basepart**.`,
       video: "update-cad/6",
-      shot: "onshape: on a Basepart's panel home (Robot · Basepart on top), hover Update Basepart until its cost popup shows; end there (press it only on the Tutorial Demo document).",
+      shot: "onshape: on a Basepart's panel home (Basepart beside the name), hover Update Basepart until its cost popup shows; end there (press it only on the Tutorial Demo document).",
     },
   ],
   tips: [
@@ -99,11 +99,11 @@ The tile then shows *Updating the 3D views…* while the 3D model and pictures a
   troubleshoot: [
     {
       problem: "“Connect your Onshape account first (Profile → Connect Onshape).”",
-      fix: "Update CAD runs on your own Onshape account. Connect it on **Profile**, then press Update system again.",
+      fix: "Update CAD runs on your own Onshape account. Connect it on **Profile**, then press Update CAD again.",
     },
     {
       problem: "“The update didn't get an answer. Check the connection and try again.”",
-      fix: "The site or Onshape didn't answer in time. Check your internet, wait a minute and press the tile again. Nothing was half saved.",
+      fix: "The site or Onshape didn't answer in time. Check your internet, wait a minute and press the button again. Nothing was half saved.",
     },
     {
       problem: "“… The 3D views didn't update: …”",

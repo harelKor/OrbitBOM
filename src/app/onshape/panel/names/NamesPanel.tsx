@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { partPicture, partTitle, type CardPart } from "@/components/bom/types";
 import { NAMING_GRAPH_EVENT, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
@@ -17,6 +16,7 @@ import { MAX_GROUPS, parseCode, placeDraft, prototypeToken, yearCode } from "@/l
 import { codesOf, draftFromGraph, moveToNumber, type Coded } from "@/lib/naming/codes";
 import { addGroup, addSub, allIds, insertParts, LOOSE, partsOf, placeParts, removeParts, removeSection, type SectionKey } from "@/lib/naming/draft";
 import { pickedOrder } from "@/lib/naming/onModel";
+import { Head } from "../Head";
 import { useBridge } from "../live/useBridge";
 import { UNNAMED, useOnModel } from "./useOnModel";
 import { rawName, useWriteNames, type Home } from "./useWriteNames";
@@ -29,7 +29,7 @@ const without = <T,>(all: Record<string, T>, id: string): Record<string, T> => O
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const field = "h-8 rounded border border-line bg-surface text-xs focus:border-accent focus:outline-none pointer-coarse:h-9";
 
-export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: { query: string; robotId: string; robotLabel: string; setup: NamingSetup; home: Home; parts: CardPart[] }) {
+export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: { query: string; robotId: string; robotLabel: string | null; setup: NamingSetup; home: Home; parts: CardPart[] }) {
   const b = useBridge();
   const state = useNamingDraft(parts, setup, true);
   const { draft, number, letters, nums, texts } = state;
@@ -351,28 +351,18 @@ export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: {
   const elsewhere = waiting.filter((p) => !writing.reach(p.id));
   const { result, running, last } = writing;
 
-  // Over the panel's account line, which its first page has: the list needs the room.
   return (
     <div className="fixed inset-0 flex flex-col bg-ink text-sm">
-      <header className="shrink-0 space-y-1.5 border-b border-line px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Link href={`/onshape/panel?${query}`} aria-label="Back" className="flex h-8 items-center px-1 text-accent">
-            ←
-          </Link>
-          <div className="min-w-0 flex-1 truncate">
-            <b>Names</b>{" "}
-            <span translate="no" dir="auto" className="text-muted">
-              {robotLabel} · {setup.systemName}
-            </span>
-          </div>
-          <button type="button" className={small} onClick={undo} disabled={!past.length || busy} aria-label="Undo" title="Undo the last change to this list">
-            <Icon name="undo" className="h-4 w-4" />
-          </button>
-          <button type="button" className="btn h-8 px-2.5 text-xs" onClick={() => void suggest()} disabled={busy || noNumber || !model}>
-            <Icon name="spark" className="h-3.5 w-3.5" />
-            Suggest
-          </button>
-        </div>
+      <Head title="Names" query={query} robot={robotLabel} name={setup.systemName} busy={busy}>
+        <button type="button" className={small} onClick={undo} disabled={!past.length || busy} aria-label="Undo" title="Undo the last change to this list">
+          <Icon name="undo" className="h-4 w-4" />
+        </button>
+        <button type="button" className="btn h-8 px-2.5 text-xs" onClick={() => void suggest()} disabled={busy || noNumber || !model}>
+          <Icon name="spark" className="h-3.5 w-3.5" />
+          Suggest
+        </button>
+      </Head>
+      <div className="shrink-0 border-b border-line px-3 py-2">
         {noNumber ? (
           <p className="text-xs text-bad">{proto ? "Give the prototype a name to number its parts." : "Name this system by its number (300, 200…) to number its parts."}</p>
         ) : (
@@ -380,7 +370,7 @@ export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: {
             {suggesting ? `${suggesting}…` : (said ?? (!onModel.on ? "" : filling ? `Press parts in Onshape, or drag a box: they join ${codeOfSection(filling)}.` : "Press a section, then press its parts in Onshape."))}
           </p>
         )}
-      </header>
+      </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-2" onDragOver={(e) => drag && e.preventDefault()}>
         {b.bridge < 2 && <Notice className="m-2 text-xs">{b.bridge === 1 ? "Colours and picking on the model need the new OrbitParts extension." : "Colours and picking on the model need the OrbitParts extension in Chrome."} The list works without it.</Notice>}
@@ -515,7 +505,7 @@ export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: {
         )}
       </div>
 
-      <footer className="max-h-[50dvh] shrink-0 space-y-2 overflow-y-auto border-t border-line px-3 py-2">
+      <footer className="max-h-[50dvh] shrink-0 space-y-2 overflow-y-auto border-t border-line px-3 py-2 empty:hidden">
         {result?.note && <p className="text-xs text-warn">{result.note}</p>}
         {!!result?.written.length && <p className="text-xs text-ok">{plural(result.written.length, "name")} written in Onshape.</p>}
         {result?.other.map((w) => (
@@ -546,16 +536,23 @@ export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: {
             </button>
           </div>
         )}
-        {!running && toWrite.length > 0 && (
-          <button type="button" className="btn h-9 w-full justify-center text-xs" disabled={busy} onClick={() => void writing.writeMore(toWrite.flatMap((p) => writing.wantOf(p.id, rawName(p))))}>
-            Write {plural(toWrite.length, "earlier name")} in Onshape
-          </button>
-        )}
-        {!running && elsewhere.length > 0 && (
-          <div className="space-y-1">
-            <p className="text-xs text-muted">{plural(elsewhere.length, "name")} can&apos;t be written from here: {writing.canWrite ? "their parts aren't in this tab, or come from another document" : "this isn't the system's own document and branch"}. This way uses the team&apos;s Onshape calls:</p>
-            <RenameInOnshape parts={elsewhere} label />
-          </div>
+        {!running && waiting.length > 0 && (
+          <details className="text-xs">
+            <summary className="min-h-7 cursor-pointer py-1 text-muted">{waiting.length === 1 ? "1 earlier name isn't" : `${waiting.length} earlier names aren't`} in Onshape yet</summary>
+            <div className="space-y-2 py-1">
+              {toWrite.length > 0 && (
+                <button type="button" className="btn h-9 w-full justify-center text-xs" disabled={busy} onClick={() => void writing.writeMore(toWrite.flatMap((p) => writing.wantOf(p.id, rawName(p))))}>
+                  Write {plural(toWrite.length, "name")} in Onshape
+                </button>
+              )}
+              {elsewhere.length > 0 && (
+                <>
+                  <p className="text-muted">{writing.canWrite ? `${plural(elsewhere.length, "part")} not in this tab, or from another document` : "This isn't the system's own document and branch"}: this way uses the team&apos;s Onshape calls.</p>
+                  <RenameInOnshape parts={elsewhere} label />
+                </>
+              )}
+            </div>
+          </details>
         )}
         {clashes > 0 && <p className="text-xs text-bad">{clashes} parts share a number: change one.</p>}
         <div className="flex gap-2">
@@ -564,9 +561,11 @@ export function NamesPanel({ query, robotId, robotLabel, setup, home, parts }: {
               Put back
             </button>
           )}
-          <button type="button" className="btn-primary h-10 min-w-0 flex-1 justify-center tabular-nums" disabled={busy || !changes.length || clashes > 0 || noNumber} onClick={() => void apply()}>
-            {running ? `${running.text}${running.of ? ` ${running.n}/${running.of}` : ""}…` : changes.length ? `Apply ${plural(changes.length, "name")}` : "Nothing to apply"}
-          </button>
+          {(running || changes.length > 0) && (
+            <button type="button" className="btn-primary h-10 min-w-0 flex-1 justify-center tabular-nums" disabled={busy || clashes > 0 || noNumber} onClick={() => void apply()}>
+              {running ? `${running.text}${running.of ? ` ${running.n}/${running.of}` : ""}…` : `Apply ${plural(changes.length, "name")}`}
+            </button>
+          )}
         </div>
       </footer>
     </div>

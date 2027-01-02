@@ -8,7 +8,7 @@ export default tutorial({
   category: "onshape",
   title: "Link and sync a system from Onshape",
   summary:
-    "Turn an Onshape assembly into a system's BOM, then bring every later CAD change into OrbitParts with Update system. Everything happens in the OrbitBOM panel inside Onshape.",
+    "Turn an Onshape assembly into a system's BOM, then bring every later CAD change into OrbitParts with Update BOM. Everything happens in the OrbitBOM panel inside Onshape.",
   who: ["cad", "admin"],
   minutes: 4,
   keywords: [
@@ -31,7 +31,7 @@ export default tutorial({
   ],
   open: { href: "/profile", label: "Connect Onshape on your profile" },
   help: ["/onshape/panel", "/onshape/connect", "window:commit"],
-  intro: `A **system** (Intake, Drivetrain…) gets its parts from one Onshape assembly, its **Final**. You link that assembly once from the **OrbitBOM panel** on the right side of Onshape; from then on, **Update system** in the same panel checks Onshape for what changed and lets you commit it to the BOM as a new version.
+  intro: `A **system** (Intake, Drivetrain…) gets its parts from one Onshape assembly, its **Final**. You link that assembly once from the **OrbitBOM panel** on the right side of Onshape; from then on, **Update BOM** in the same panel checks Onshape for what changed and lets you commit it to the BOM as a new version.
 
 > Linking and updating need the CAD Team or an admin. Build Team members see the result on the BOM.`,
   steps: [
@@ -47,32 +47,32 @@ Every member connects their own account: syncs you start count against your acco
       title: "Open the OrbitBOM panel in your assembly",
       body: `In Onshape, open the system's **Final** assembly (the one whose parts should be on the BOM) in its **workspace**, not a version. On the right edge of the screen, click the **OrbitBOM** icon. The panel opens beside the model.
 
-The first time, press **Sign in**. The panel shows a code like *K7PQ-4XWM* and a small window opens: sign in with your team Google account if it asks, type the panel's code and press **Sign in to the panel**. When it says *Signed in. You can close this window*, close it; the panel reloads by itself and remembers you for 60 days. Its top line says who it's signed in as; **Sign out** there signs out all your panels. Only ever type a code your own panel shows, never one someone sends you.`,
+The first time, press **Sign in**. The panel shows a code like *K7PQ-4XWM* and a small window opens: sign in with your team Google account if it asks, type the panel's code and press **Sign in to the panel**. When it says *Signed in. You can close this window*, close it; the panel reloads by itself and remembers you for 60 days. The round button at the top right says who it's signed in as; **Sign out** in it signs out all your panels. Only ever type a code your own panel shows, never one someone sends you.`,
       video: "sync-system/2",
       shot: "onshape: an unlinked assembly in its workspace, already signed in to the panel (the sign-in popup is never filmed: it needs a Google sign-in); click the OrbitBOM icon on the right edge; the panel opens on the Sync forms; scroll them slowly; end there.",
     },
     {
       title: "Link it to a robot and a system",
-      body: `An assembly that isn't linked yet shows **Sync it as a system's Final**:
+      body: `An assembly that isn't linked yet asks **What is this tab?** Under **A system's Final**:
 
 1. Pick the **Robot**.
 2. If the robot has a system that so far has only its Basepart, a **System** list shows: pick that system, or **New system…**. For a new system, type the **System name** (for example *Intake*).
 3. Press **Sync as system Final**. It says *Linking and syncing…* while it works.
 
-OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view. Right after the 3D, OrbitParts suggests a setup (material, machines, inventory item) for every part by itself; the suggestions wait in **AI review** for Approve or Reject. Every part it sets up to be machined (not bought or printed) also gets its drawing.
+OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update BOM** and **Update CAD**, then **Insert parts** and **Comments**, and the **BOM** and **CAD page** on the website. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view. Right after the 3D, OrbitParts suggests a setup (material, machines, inventory item) for every part by itself; the suggestions wait in **AI review** for Approve or Reject. Every part it sets up to be machined (not bought or printed) also gets its drawing.
 
-> Admins see **Is this the whole robot's Final?** first: that links the assembly with every system in it to the robot itself. For one system, use the form below it.`,
+> Admins also see **The whole robot's Final**: that links the assembly with every system in it to the robot itself.`,
       video: "sync-system/3",
-      shot: `onshape: in the panel's "Sync it as a system's Final" form, pick the robot, type "Intake" in System name, point at Sync as system Final (do not press it unless this is the Tutorial Demo document); end on the pointer resting on the button.`,
+      shot: `onshape: under "A system's Final", pick the robot, type "Intake" in System name, point at Sync as system Final (do not press it unless this is the Tutorial Demo document); end on the pointer resting on the button.`,
     },
     {
-      title: "After a CAD change: Update system → Update BOM",
-      body: `When the design changes, press **Update system** in the panel, then **Update BOM**. OrbitParts compares the assembly with the BOM's last version.
+      title: "After a CAD change: Update BOM",
+      body: `When the design changes, press **Update BOM** in the panel. OrbitParts compares the assembly with the BOM's last version.
 
 - Nothing changed: an **Up to date** window opens, and the tile says *BOM is up to date with Onshape*.
 - Something changed: the **Commit window** opens with every change.`,
       video: "sync-system/4",
-      shot: "onshape: on a linked system's panel home, press Update system; the window with Update BOM and Update CAD opens; hover Update BOM until its cost popup shows; end there (pressing it is only for the Tutorial Demo document).",
+      shot: "onshape: on a linked system's panel home, hover Update BOM until its cost popup shows; end there (pressing it is only for the Tutorial Demo document).",
     },
     {
       title: "Check the changes and commit them",
@@ -95,7 +95,7 @@ You can also commit a single change on its own from its row.`,
     "Hold or hover over **Update BOM**, **Update CAD** or **Commit changes** to see roughly how many Onshape calls it will use. The team shares a yearly budget, so check before pressing again and again.",
     "Untick **Update the 3D views and pictures too** when only the BOM and the files the Build Team downloads need to change. It saves Onshape calls; the 3D catches up on the next update that has it ticked.",
     "**Update CAD** (beside Update BOM) moves the system's 3D and its CAD version tree without touching the BOM. See [Update the CAD or the Basepart](/tutorials/onshape/update-cad).",
-    "**Two sizes under one name** in the Commit window: a part (often a shaft) is used at two lengths with the same name, and the BOM counts them as one part. Put the length in the part's name in Onshape, for example *Hex shaft 520*, then press Update system again.",
+    "**Two sizes under one name** in the Commit window: a part (often a shaft) is used at two lengths with the same name, and the BOM counts them as one part. Put the length in the part's name in Onshape, for example *Hex shaft 520*, then press Update BOM again.",
     "Open comments show on the right of the Commit window: tick the ones this version fixes and they go **To check** for a mentor.",
   ],
   troubleshoot: [

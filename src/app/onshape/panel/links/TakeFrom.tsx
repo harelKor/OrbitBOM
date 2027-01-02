@@ -3,13 +3,12 @@
 import { useEffect, useState } from "react";
 import { circleOf } from "@/lib/panel/links";
 import { makeTab, offersOf, sketchesOf, takeFrom, type Offer, type SketchOf } from "@/lib/panel/linksRun";
-import { Close } from "../live/Close";
 import { destOf, DestPick, firstDest, type Chosen } from "./DestPick";
 import type { Part } from "./part";
 
 // Another system's part or sketch to build on, as a small Derive of its own ("From 400: top plate"), at that system's last
 // committed version (Harel, 2027-01-01). To see a system or keep clear of it, Neighbours needs no Derive.
-export function TakeFrom({ b, call, links, run, busy, onClose }: Part & { onClose: () => void }) {
+export function TakeFrom({ b, call, links, run, busy }: Part) {
   const { doc, answer } = links;
   const systems = answer.sources.filter((s) => s.model === "final" && s.systemId && s.did !== doc.did).sort((x, y) => x.system.localeCompare(y.system, undefined, { numeric: true }));
   const [id, setId] = useState("");
@@ -68,10 +67,6 @@ export function TakeFrom({ b, call, links, run, busy, onClose }: Part & { onClos
 
   return (
     <div>
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <h2 className="flex-1 font-semibold">Take from another system</h2>
-        <Close onClose={onClose} />
-      </div>
       <div className="space-y-2 border-b border-line p-3">
         {!systems.length && <p className="text-muted">No other system of this robot is linked in OrbitParts.</p>}
         <div className="flex flex-wrap gap-1.5">
@@ -89,6 +84,7 @@ export function TakeFrom({ b, call, links, run, busy, onClose }: Part & { onClos
             </button>
           ))}
         </div>
+        {!id && <p className="text-xs text-muted">Pick the system to take from. A grey one has no version to take yet.</p>}
         {circle && (
           <p className="text-xs text-bad">
             This would go round in a circle: <b translate="no">{circle.map((d) => answer.names[d] ?? (d === doc.did ? doc.name : "another document")).join(" → ")}</b>. Each change would need the other first.

@@ -11,7 +11,7 @@ import { PartComments } from "./comments/PartComments";
 import { Write } from "./comments/Write";
 import { LinksLine } from "./links/LinksLine";
 import { Neighbours } from "./neighbours/Neighbours";
-import { RobotLine } from "./robot/RobotLine";
+import { RobotSystems } from "./robot/RobotSystems";
 import type { StripProps } from "./strip";
 import { PART_CLOSED } from "../part/closed";
 import { Tools } from "./Tools";
@@ -104,6 +104,7 @@ export function LiveStrip() {
   const live = useOpenParts(b, answer?.live ?? null, one?.key ?? null);
   const [writing, setWriting] = useState<{ on: Picked | null } | null>(null);
   const [neighbours, setNeighbours] = useState(false);
+  const [tools, setTools] = useState(false);
   const [openComment, setOpenComment] = useState<string | null>(null);
   const [turn, setTurn] = useState(false); // the model turns to it: opened from a list
   const [holes, setHoles] = useState<Checked | null>(null);
@@ -144,6 +145,7 @@ export function LiveStrip() {
   if (eid !== seenTab) {
     setSeenTab(eid);
     setWriting(null);
+    setTools(false);
     setHoles(null);
     setListing(false);
     setOpenComment(null);
@@ -244,7 +246,7 @@ export function LiveStrip() {
           {live?.robot && one.key && <PartComments list={live.comments.filter((c) => c.partKey === one.key)} onOpen={openFromList} onWrite={() => setWriting({ on: one })} />}
         </div>
       ) : null}
-      {b.bridge >= 2 && !writing && (!comment || there) && (wholeRobot ? <RobotLine {...strip} /> : <LinksLine {...strip} />)}
+      {b.bridge >= 2 && (wholeRobot ? <RobotSystems {...strip} hidden={!!writing || (!!comment && !there)} /> : !writing && (!comment || there) && <LinksLine {...strip} />)}
       {b.bridge > 0 && b.bridge < BRIDGE && (
         <p className="border-b border-line px-3 py-2 text-xs">
           A new copy of this extension is out.{" "}
@@ -256,26 +258,47 @@ export function LiveStrip() {
       {(check.at !== null || check.failed) && (
         <p className={`border-b border-line px-3 py-2 text-xs tabular-nums ${check.failed ? "text-bad" : "text-muted"}`}>{check.failed ? "Couldn't read the holes. Try again." : check.at ? `Checking holes, part ${check.at}…` : "Checking holes…"}</p>
       )}
-      <div className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1.5">
-        <button onClick={home} className="min-w-0 flex-1 truncate text-start font-semibold text-accent hover:underline" title="Open OrbitParts here (Alt+O)">
-          {answer?.signedOut ? "Sign in to OrbitParts" : "OrbitParts"}
-          {live?.robot && (
-            <span className="font-normal text-muted">
-              {" · "}
-              <span translate="no">
-                {live.robot.label ?? live.robot.name}
-                {live.systemName ? ` · ${live.systemName}` : ""}
+      {tools && !answer?.signedOut && (
+        <Tools
+          full={b.bridge >= 2}
+          holes={place.kind === "partstudio" ? { one: !!one?.key, run: () => void check.run(one?.key ? one.key.slice(one.key.lastIndexOf(":") + 1) : null) } : null}
+          live={live}
+          neighbours={neighbours}
+          onNeighbours={() => setNeighbours((x) => !x)}
+          onPage={openPage}
+          onClose={() => setTools(false)}
+        />
+      )}
+      <div className="flex min-h-11 items-center gap-2 ps-3 pe-1.5">
+        <button onClick={home} className="flex min-w-0 flex-1 items-center gap-1.5 text-start font-semibold hover:text-accent" title={`${live?.robot ? `${live.robot.label ?? live.robot.name} · ${live.systemName ?? "Whole robot"}. ` : ""}Open OrbitParts here (Alt+O)`}>
+          {answer?.signedOut ? (
+            <span className="text-accent">Sign in to OrbitParts</span>
+          ) : live?.robot ? (
+            <>
+              {live.robot.label && (
+                <span translate="no" className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-xs text-white">
+                  {live.robot.label}
+                </span>
+              )}
+              <span translate="no" dir="auto" className="truncate">
+                {live.systemName ?? (live.robot.label ? "Whole robot" : live.robot.name)}
               </span>
-            </span>
+            </>
+          ) : (
+            <span className="text-accent">OrbitParts</span>
           )}
-          {answer?.failed && <span className="font-normal text-muted"> · not answering</span>}
+          {answer?.failed && <span className="truncate text-xs font-normal text-muted">not answering</span>}
         </button>
         {live?.robot && !writing && (
           <button onClick={() => setWriting({ on: one })} className="btn h-8 shrink-0 px-2.5 text-xs active:scale-[0.98]" title="Write a comment (Alt+M)">
             Comment
           </button>
         )}
-        {b.bridge >= 1 && !answer?.signedOut && <Tools full={b.bridge >= 2} holes={place.kind === "partstudio" ? { one: !!one?.key, run: () => void check.run(one?.key ? one.key.slice(one.key.lastIndexOf(":") + 1) : null) } : null} live={live} wholeRobot={wholeRobot} neighbours={neighbours} onNeighbours={() => setNeighbours((x) => !x)} onPage={openPage} />}
+        {b.bridge >= 1 && !answer?.signedOut && (
+          <button onClick={() => setTools((o) => !o)} aria-expanded={tools} className={`btn h-8 shrink-0 px-2.5 text-xs active:scale-[0.98] ${tools ? "border-accent text-accent" : ""}`}>
+            Tools
+          </button>
+        )}
       </div>
     </div>
   );

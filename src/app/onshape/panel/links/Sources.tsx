@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { HUB, shortVersion, stepsTo, type Link } from "@/lib/panel/links";
 import { update } from "@/lib/panel/linksRun";
 import type { LiveRow } from "@/lib/panel/live";
+import { Section, Versions } from "../ui";
 import { ChangeList } from "./ChangeList";
 import { changesOf, inTheShop, rowsByName, startedRow, told, type Change } from "./changes";
 import type { Part } from "./part";
@@ -16,12 +17,12 @@ type Moving = { s: Source; links: Link[] };
 type Ask = { moving: Moving[]; shop: { c: Change; r: LiveRow }[]; gone: Change[] };
 
 // The documents this one takes from: which version, which tabs, what a newer one changes, and the update.
-export function Sources({ b, call, links, run, busy, reading, onRead }: Part & { reading: boolean; onRead: () => void }) {
+export function Sources({ b, call, links, run, busy }: Part) {
   const { doc, answer, sources, others } = links;
   const [seen, setSeen] = useState<Record<string, Seen | "reading" | string>>({});
   const [ask, setAsk] = useState<Ask | null>(null);
   const live = doc.links.filter((l) => !l.vid && l.did === doc.did);
-  const behind = sources.filter((s) => s.at.behind.length);
+  const behind = sources.filter((s) => s.at.newest && (s.at.behind.length || s.at.strays.length));
   const keyOf = (s: Source) => `${s.did} ${s.at.newest?.id} ${[...new Set(s.links.map((l) => l.vid))].join()}`;
 
   const look = async (s: Source, which: Link[]): Promise<Seen> => {
@@ -63,8 +64,72 @@ export function Sources({ b, call, links, run, busy, reading, onRead }: Part & {
     else await go(moving);
   };
 
+  const fine = sources.filter((s) => !behind.includes(s));
+  const row = (s: Source) => {
+    const state = seen[keyOf(s)];
+    const late = s.at.behind.length > 0;
+    const stray = s.at.strays.length > 0;
+    const versionOf = (l: Link) => shortVersion(s.at.held.find((v) => v.id === l.vid)?.name ?? "?");
+    const moving = { s, links: late ? s.at.behind : s.at.strays };
+    const held = [...new Set((late || stray ? moving.links : s.links).map(versionOf))].join(", ");
+    const tabs = [...new Set(s.links.map((l) => l.tab))].map((tab) => ({ tab, links: s.links.filter((l) => l.tab === tab) }));
+    const parts = s.links.reduce((n, l) => n + l.ids.length, 0);
+    const empty = s.links.reduce((n, l) => n + (l.kind === "derive" ? l.empty : 0), 0);
+    return (
+      <div key={s.did} className="px-3 py-1">
+        <div className="flex min-h-9 items-center gap-2">
+          <b translate="no" dir="auto" className="min-w-0 flex-1 truncate" title={s.name}>
+            {s.name}
+          </b>
+          {stray && !late && <Badge tone="warn">Another branch</Badge>}
+          {(late || stray) && s.at.newest ? <Versions at={held} to={shortVersion(s.at.newest.name)} /> : <Versions at={null} to={held} />}
+          {answer.can && (late || stray) && s.at.newest && (
+            <button onClick={() => check([moving])} disabled={busy} className="btn h-8 w-18 shrink-0 justify-center px-2 text-xs active:scale-[0.98]">
+              Update
+            </button>
+          )}
+        </div>
+        {(late || stray) &&
+          s.at.since
+            .filter((v) => v.description || shortVersion(v.name) !== v.name)
+            .slice(0, 4)
+            .map((v) => (
+              <p key={v.id} translate="no" dir="auto" className="truncate text-xs text-muted" title={v.description || v.name}>
+                {v.name}
+                {v.description ? `: ${v.description}` : ""}
+              </p>
+            ))}
+        {(late || stray) && s.at.newest && typeof state !== "object" && (
+          <button onClick={() => void look(s, moving.links).catch(() => {})} disabled={busy || state === "reading"} className="min-h-7 text-xs font-semibold text-accent hover:underline disabled:opacity-50">
+            {state === "reading" ? "Comparing…" : "What changed"}
+          </button>
+        )}
+        {typeof state === "string" && state !== "reading" && <p className="text-xs text-bad">{state}</p>}
+        {typeof state === "object" && <ChangeList b={b} call={call} source={s} seen={state} />}
+        <details className="text-xs text-muted">
+          <summary className="min-h-7 cursor-pointer py-1 tabular-nums">
+            {parts === 1 ? "1 part" : `${parts} parts`} in {tabs.length === 1 ? <span translate="no">{tabs[0].tab}</span> : `${tabs.length} tabs`}
+            {empty > 0 && <span className="text-warn">, {empty} not found</span>}
+          </summary>
+          <ul className="pb-1">
+            {tabs.map(({ tab, links: list }) => (
+              <li key={tab} className="flex gap-2">
+                <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">
+                  {tab}
+                </span>
+                <span className="shrink-0 tabular-nums">{((n) => (n === 1 ? "1 part" : `${n} parts`))(list.reduce((n, l) => n + l.ids.length, 0))}</span>
+                <b translate="no" className={`shrink-0 ${list.some((l) => s.at.behind.includes(l) || s.at.strays.includes(l)) ? "text-warn" : ""}`}>
+                  {[...new Set(list.map(versionOf))].join(", ")}
+                </b>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+    );
+  };
   return (
-    <div className="border-b border-line">
+    <>
       {ask && (
         <div className="space-y-2 border-b border-line bg-warn/10 p-3">
           {ask.shop.length > 0 && <b className="block text-warn">The shop already works on parts this changes</b>}
@@ -90,100 +155,38 @@ export function Sources({ b, call, links, run, busy, reading, onRead }: Part & {
           </div>
         </div>
       )}
-      <div className="flex min-h-12 items-center gap-2 px-3 py-2">
-        <p className="min-w-0 flex-1 font-semibold">
-          {behind.length ? `${behind.length} of ${sources.length} behind` : sources.length ? <span className="text-ok">All on the newest version</span> : <span className="font-normal text-muted">Nothing here is taken from another document.</span>}
-        </p>
-        <button onClick={onRead} disabled={reading || busy} className="btn h-8 px-2.5 text-xs active:scale-[0.98]">
-          {reading ? "Reading…" : "Refresh"}
-        </button>
-        {answer.can && behind.length > 0 && (
-          <button onClick={() => check(behind.map((s) => ({ s, links: s.at.behind })))} disabled={busy} className="btn-primary h-8 px-2.5 text-xs active:scale-[0.98]">
-            Update all
-          </button>
-        )}
-      </div>
-      {sources.map((s) => {
-        const state = seen[keyOf(s)];
-        const late = s.at.behind.length > 0;
-        const stray = s.at.strays.length > 0;
-        const tabs = [...new Set(s.links.map((l) => l.tab))].map((tab) => ({ tab, links: s.links.filter((l) => l.tab === tab) }));
-        const versionOf = (l: Link) => s.at.held.find((v) => v.id === l.vid)?.name ?? "?";
-        const moving = { s, links: late ? s.at.behind : s.at.strays };
-        return (
-          <section key={s.did} className="space-y-1.5 border-t border-line p-3">
-            <h2 className="flex items-center gap-2">
-              <b translate="no" dir="auto" className="min-w-0 truncate">
-                {s.name}
-              </b>
-              {late ? (
-                <Badge tone="warn">
-                  <span>
-                    <span translate="no">{shortVersion(s.at.newest!.name)}</span> is out
-                  </span>
-                </Badge>
-              ) : stray ? (
-                <Badge tone="warn">Another branch</Badge>
-              ) : s.at.newest ? (
-                <Badge tone="ok">{shortVersion(s.at.newest.name)}</Badge>
-              ) : (
-                <Badge>No newer version known</Badge>
-              )}
-            </h2>
-            <ul className="text-xs text-fg-2">
-              {tabs.map(({ tab, links: list }) => (
-                <li key={tab} className="flex gap-2">
-                  <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">
-                    {tab}
-                  </span>
-                  <span className="shrink-0 text-muted tabular-nums">
-                    {((n) => (n === 1 ? "1 part" : `${n} parts`))(list.reduce((n, l) => n + l.ids.length, 0))}
-                    {list.some((l) => l.empty > 0 && l.kind === "derive") && ` (${list.reduce((n, l) => n + l.empty, 0)} not found)`}
-                  </span>
-                  <b translate="no" className={`shrink-0 ${list.some((l) => s.at.behind.includes(l) || s.at.strays.includes(l)) ? "text-warn" : ""}`}>
-                    {[...new Set(list.map(versionOf))].map(shortVersion).join(", ")}
-                  </b>
-                </li>
-              ))}
-            </ul>
-            {s.at.since.length > 0 && (
-              <ul className="text-xs text-muted">
-                {s.at.since.filter((v) => v.description || shortVersion(v.name) !== v.name).slice(0, 6).map((v) => (
-                  <li key={v.id} translate="no" dir="auto" className="truncate">
-                    {v.name}
-                    {v.description ? `: ${v.description}` : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {(late || stray) && s.at.newest && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button onClick={() => void look(s, moving.links).catch(() => {})} disabled={busy || state === "reading" || typeof state === "object"} className="btn h-8 px-2.5 text-xs active:scale-[0.98]">
-                  {state === "reading" ? "Comparing…" : "See changes"}
-                </button>
-                {answer.can && (
-                  <button onClick={() => check([moving])} disabled={busy} className="btn h-8 px-2.5 text-xs active:scale-[0.98]">
-                    <span>
-                      {late ? "Update to" : "Move to"} <span translate="no">{shortVersion(s.at.newest.name)}</span>
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-            {typeof state === "string" && state !== "reading" && <p className="text-xs text-bad">{state}</p>}
-            {typeof state === "object" && <ChangeList b={b} call={call} source={s} seen={state} />}
-          </section>
-        );
-      })}
-      {live.length > 0 && (
-        <p className="border-t border-line px-3 py-2 text-xs text-muted">
-          Follow by themselves:{" "}
-          <span translate="no">
-            {[...new Set(live.map((l) => `${l.tab} (${doc.tabs.find((t) => t.eid === l.srcEid)?.name ?? HUB})`))].join(", ")}
-          </span>
+      {!sources.length && <p className="p-4 text-muted">Nothing here is taken from another document.</p>}
+      {behind.length > 0 && (
+        <Section
+          title="To update"
+          n={behind.length}
+          right={
+            answer.can && behind.filter((s) => s.at.behind.length).length > 1 ? (
+              <button onClick={() => check(behind.filter((s) => s.at.behind.length).map((s) => ({ s, links: s.at.behind })))} disabled={busy} className="btn-primary h-8 shrink-0 px-3 text-xs active:scale-[0.98]">
+                Update all
+              </button>
+            ) : null
+          }
+        >
+          {behind.map(row)}
+        </Section>
+      )}
+      {fine.length > 0 && (
+        <Section title="Up to date" n={fine.length}>
+          {fine.map(row)}
+        </Section>
+      )}
+      {(live.length > 0 || others > 0) && (
+        <p className="border-b border-line px-3 py-2 text-xs text-muted">
+          {live.length > 0 && (
+            <>
+              Follow by themselves:{" "}
+              <span translate="no">{[...new Set(live.map((l) => `${l.tab} (${doc.tabs.find((t) => t.eid === l.srcEid)?.name ?? HUB})`))].join(", ")}</span>.{" "}
+            </>
+          )}
+          {others > 0 && (others === 1 ? "1 bought part's document stays on its version." : `${others} bought parts' documents stay on their version.`)}
         </p>
       )}
-      {others > 0 && <p className="border-t border-line px-3 py-2 text-xs text-muted">{others} documents of bought parts stay on their version.</p>}
-    </div>
+    </>
   );
 }

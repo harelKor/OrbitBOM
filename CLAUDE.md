@@ -660,14 +660,15 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`/extension` gives it); what it shows is ours, `/onshape/panel/live` (the strip) and the panel's pages (the window, Alt+O), so new words and buttons need
   only a deploy. `extension/onshape.js` is the only file with Onshape's inside names (how each was found: `extension/NOTES.md`); it changes only the open
   document and only by its `WRITES`. The two talk in `lib/panel/bridge.ts`: old copies stay on PCs, so add words, never change them (`b.bridge`: 0 outside, 1 and 2
-  old copies, 3 the one before, 4 this one; one `useBridge` a page). A route a panel page calls must be in `lib/panelScope.ts`. Data `lib/data/panelLive.ts`, no Onshape calls. Hole
+  old copies, 3 this one, 4 a copy of 2027-01-02 whose extra word is gone: the next is 5; the panel's layout holds the one line a page has, `useBridge` reads it). A route a panel page calls must be in `lib/panelScope.ts`. Data `lib/data/panelLive.ts`, no Onshape calls. Hole
   sizes: `config/holeSizes.ts`, `lib/panel/holes.ts`. What a member's page reads or writes in Onshape isn't counted in the team's calls, and isn't in Ctrl+Z:
   every button that changes the document has its own Put back.
-  Links (`panel/links`, `lib/panel/links.ts` pure, `linksRun.ts`, table `onshape_links`, sandbox `/dev/links`): one "From Basepart" tab per new Final. Whole robot
+  Every page there has the shared `Head` and lists built from `panel/ui.tsx` (Harel, 2027-01-02: "its a little confusing and odd"); what there is to do is one list,
+  `panel/pages.ts`, for the strip's Tools and the first page. The robot's own assembly is updated from the strip itself (`live/robot/RobotSystems.tsx`, one hook
+  with the Systems page, `robot/useSystems.ts`). Onshape's Edit in context behind a button was built and taken out the same day: don't offer it again.
+  Derives, "Links" in the code (`panel/links`, `lib/panel/links.ts` pure, `linksRun.ts`, table `onshape_links`, sandbox `/dev/links`): one "From Basepart" tab per new Final. Whole robot
   (`panel/robot`, `lib/panel/wholeRobot.ts` pure, `wholeRobotRun.ts`): the mate group is "Systems"; a system is offered only at its last Update CAD; any CAD member
   may press Update. Changes and Neighbours are drawn over Onshape's model (`panel/changes`, `live/neighbours`, `lib/panel/changesDrawn.ts`).
-  Solid (Harel, 2027-01-02, plan/solid-systems.md): in a Part Studio Neighbours can be the real parts, through Onshape's "Edit in context" (`lib/panel/solid.ts` pure, `solidRun.ts`): a tab
-  "Systems around <tab>" and a suppressed connector of that name, which keeps it. One set per tab, for everyone in it.
   Names (`panel/names`): the Naming window's draft and codes (`naming/codes.ts`), written by the member's page (`naming/onModel.ts`), then `namedInOnshape`.
   Comments: `lib/panel/anchors.ts` turns Onshape's face / edge ids into a comment's look and back; an edge that's gone says so. No "For" on a comment and no picture by
   itself (Harel, 2027-01-02; `assigned_to` is no longer read: to drop); `fixed_in` = the CAD version (`lib/reviews/fixedIn.ts`, "V12 +" = after V12).

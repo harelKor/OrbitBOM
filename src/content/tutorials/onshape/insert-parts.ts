@@ -39,11 +39,11 @@ They always come in at an Onshape **version**, so later edits to the source don'
   steps: [
     {
       title: "Open Insert in the panel",
-      body: `Open the Part Studio or assembly in its **workspace** and the **OrbitBOM** panel. On a linked one press the **Insert** tile; on any other, press **⤓ Insert parts from a robot or the shelf** at the bottom.
+      body: `Open the Part Studio or assembly in its **workspace** and the **OrbitBOM** panel. On a linked one press **Insert parts**; on any other, press **Insert parts from a robot or the shelf** at the bottom.
 
 Insert has three tabs: **From robot**, **From shelf** and **Inserted here**.`,
       video: "insert-parts/1",
-      shot: "onshape: a Part Studio in its workspace with the OrbitBOM panel open on its home; press the Insert tile; the Insert page opens on From robot; point at the three tabs; end there.",
+      shot: "onshape: a Part Studio in its workspace with the OrbitBOM panel open on its home; press Insert parts; the Insert page opens on From robot; point at the three tabs; end there.",
     },
     {
       title: "Pick the robot and the version",

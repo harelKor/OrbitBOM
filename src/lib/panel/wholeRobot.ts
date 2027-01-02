@@ -254,17 +254,22 @@ export function changesOf(before: AssemblyDefinition, after: AssemblyDefinition,
   return out.sort((x, y) => ORDER.indexOf(x.what) - ORDER.indexOf(y.what) || x.name.localeCompare(y.name, undefined, { numeric: true }));
 }
 
-// ── The strip's line ──
-// What's worth saying on the robot's assembly; null when every system is in at its newest.
-export type Line = { kind: "other" | "one" | "older" | "out"; name?: string; newest?: string; at?: string | null; n: number; out: number };
-export function lineOf(rows: Row[]): Line | null {
-  const out = rows.filter(canInsert).length;
-  const other = rows.filter((r) => r.state === "other");
-  if (other.length) return { kind: "other", name: other[0].system.name, at: other[0].at, n: other.length, out };
-  const older = rows.filter((r) => r.state === "older");
-  if (older.length === 1) return { kind: "one", name: older[0].system.name, newest: older[0].system.newest!.label, at: older[0].at, n: 1, out };
-  if (older.length) return { kind: "older", n: older.length, out };
-  return out ? { kind: "out", n: 0, out } : null;
+// ── What there is to do ──
+// The list in the order it's worked through. `todo` is what the strip shows: a system standing on its unfinished design was
+// put in so by hand, so only the page offers to move it.
+export type Groups = { update: Row[]; insert: Row[]; fine: Row[]; rest: Row[] };
+export function groupsOf(rows: Row[]): Groups {
+  const update = rows.filter(canUpdate);
+  const insert = rows.filter(canInsert);
+  const fine = rows.filter((r) => r.state === "current");
+  return { update, insert, fine, rest: rows.filter((r) => ![update, insert, fine].some((l) => l.includes(r))) };
+}
+export const todoOf = (rows: Row[]): { update: Row[]; insert: Row[] } => ({ update: ["other", "older"].flatMap((state) => rows.filter((r) => canUpdate(r) && r.state === state)), insert: rows.filter(canInsert) });
+export function sumUp({ update, insert }: { update: Row[]; insert: Row[] }): string {
+  const u = update.length;
+  const i = insert.length;
+  if (!u) return i === 1 ? "1 system isn't in the robot" : `${i} systems aren't in the robot`;
+  return `${u === 1 ? "1 system" : `${u} systems`} to update${i ? `, ${i} not in` : ""}`;
 }
 
 // ── The Design check's overlaps between two systems ──

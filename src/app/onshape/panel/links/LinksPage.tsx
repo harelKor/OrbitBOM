@@ -1,10 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { shortVersion } from "@/lib/panel/links";
 import { lastUndo, putBack, type Say } from "@/lib/panel/linksRun";
+import { Again, Head } from "../Head";
 import { useBridge, type Bridge } from "../live/useBridge";
+import { NeedsExtension } from "../NeedsExtension";
+import { Section, Status, Versions } from "../ui";
 import { InsertBasepart } from "./InsertBasepart";
 import { SendVersion } from "./SendVersion";
 import { Sources } from "./Sources";
@@ -26,12 +28,6 @@ export function LinksView({ b, query }: { b: Bridge; query: string }) {
   const [doing, setDoing] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [view, setView] = useState<"links" | "insert" | "take">("links");
-  const [late, setLate] = useState(false); // nobody around this page answered: Onshape's own panel
-
-  useEffect(() => {
-    const t = setTimeout(() => setLate(true), 1500);
-    return () => clearTimeout(t);
-  }, []);
 
   const run = useCallback<Run>(
     async (job) => {
@@ -51,36 +47,20 @@ export function LinksView({ b, query }: { b: Bridge; query: string }) {
     [links?.doc, reload, tell],
   );
 
-  const home = (
-    <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
-      <Link href={`/onshape/panel?${query}`} className="text-xs text-accent" aria-label="Back">
-        ←
-      </Link>
-      <h1 className="font-bold">Links</h1>
-      {links && (
-        <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-end text-xs text-muted">
-          {links.doc.name}
-        </span>
-      )}
-    </div>
+  const inside = view !== "links";
+  const head = (
+    <Head title={view === "insert" ? "From the Basepart" : view === "take" ? "From another system" : "Derives"} query={query} onBack={inside ? () => setView("links") : undefined} name={inside ? null : links?.doc.name} busy={!!doing}>
+      {links && !inside && <Again onClick={reload} disabled={reading || !!doing} />}
+    </Head>
   );
   const said = (text: React.ReactNode) => (
     <div className="text-sm">
-      {home}
-      <p className="p-3 text-muted">{text}</p>
+      {head}
+      <div className="p-4 text-muted">{text}</div>
     </div>
   );
-  if (bridge === 0) return said(late ? "This works in the OrbitParts extension for Chrome." : "Loading…");
-  if (bridge < 2)
-    return said(
-      <>
-        This needs the new copy of the OrbitParts extension.{" "}
-        <a href="/extension" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
-          Get it
-        </a>
-      </>,
-    );
-  if (place && place.wvm !== "w") return said("A version is open here. Open the document itself to work on its links.");
+  if (bridge < 2) return said(<NeedsExtension />);
+  if (place && place.wvm !== "w") return said("A version is open here. Open the document itself to work on its Derives.");
   if (!links) return said(error ?? "Reading the document's tabs…");
 
   const undo = lastUndo(links.doc);
@@ -101,69 +81,55 @@ export function LinksView({ b, query }: { b: Bridge; query: string }) {
 
   return (
     <div className="text-sm">
-      {home}
-      {(doing || note || undo) && (
-        <div className="sticky top-0 z-10 space-y-2 border-b border-line bg-surface px-3 py-2.5" role="status">
-          {doing ? (
-            <p className="flex items-center gap-2 font-semibold">
-              <span className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-              <span>{doing}…</span>
-            </p>
-          ) : (
-            <>
-              {note?.lines.map((l, i) => (
-                <p key={i} className={i === 0 ? `font-semibold ${note.tone === "ok" ? "text-ok" : "text-bad"}` : "text-xs text-fg-2"}>
-                  {l}
-                </p>
-              ))}
-              {undo && links.answer.can && (
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="min-w-0 flex-1 truncate text-muted" title={undo.what}>
-                    Last change: <span translate="no">{undo.what}</span>, {new Date(undo.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                  <button onClick={undoIt} className="btn h-8 shrink-0 px-2.5 text-xs active:scale-[0.98]">
-                    Put back
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {head}
+      <Status doing={doing} undo={links.answer.can ? undo : null} onUndo={undoIt}>
+        {note?.lines.map((l, i) => (
+          <p key={i} className={i === 0 ? `font-semibold ${note.tone === "ok" ? "text-ok" : "text-bad"}` : "text-xs text-fg-2"}>
+            {l}
+          </p>
+        ))}
+      </Status>
       {error && !doing && <p className="border-b border-line px-3 py-2 text-xs text-bad">{error}</p>}
       {view === "insert" ? (
-        <InsertBasepart {...part} onClose={() => setView("links")} />
+        <InsertBasepart {...part} />
       ) : view === "take" ? (
-        <TakeFrom {...part} onClose={() => setView("links")} />
+        <TakeFrom {...part} />
       ) : (
         <>
-          <Sources {...part} reading={reading} onRead={reload} />
+          <Sources {...part} />
           {links.answer.can && (
-            <div className="flex flex-wrap gap-2 border-b border-line p-3">
-              {links.answer.here?.model !== "basepart" && (
-                <button onClick={() => setView("insert")} disabled={!!doing} className="btn min-h-9 flex-1 justify-center active:scale-[0.98]">
-                  Insert from Basepart
+            <Section title="Bring parts in">
+              <div className="flex gap-2 px-3 pb-1">
+                {links.answer.here?.model !== "basepart" && (
+                  <button onClick={() => setView("insert")} disabled={!!doing} className="btn min-h-10 flex-1 justify-center active:scale-[0.98]">
+                    From the Basepart
+                  </button>
+                )}
+                <button onClick={() => setView("take")} disabled={!!doing} className="btn min-h-10 flex-1 justify-center active:scale-[0.98]">
+                  From another system
                 </button>
-              )}
-              <button onClick={() => setView("take")} disabled={!!doing} className="btn min-h-9 flex-1 justify-center active:scale-[0.98]">
-                Take from another system
-              </button>
-            </div>
+              </div>
+            </Section>
           )}
           {used.size > 0 && (
-            <div className="space-y-1 border-b border-line p-3">
-              <h2 className="font-semibold">Who takes from here</h2>
-              {[...used].map(([k, u]) => (
-                <p key={k} className="text-xs text-fg-2">
-                  <b translate="no">{u.name}</b>
-                  {u.robot && <span translate="no"> ({u.robot})</span>}{" "}
-                  <span className="tabular-nums" title={[...u.parts].join(", ")}>
-                    {u.parts.size ? `uses ${u.parts.size} of your parts` : "uses your parts"}
-                  </span>
-                  {u.versions.size > 0 && <span translate="no"> ({[...u.versions].join(", ")})</span>}
-                </p>
-              ))}
-            </div>
+            <Section title="Who takes from here" n={used.size}>
+              <ul>
+                {[...used].map(([k, u]) => (
+                  <li key={k} className="flex min-h-8 items-center gap-2 px-3 text-xs">
+                    <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">
+                      <b>{u.name}</b>
+                      {u.robot && ` (${u.robot})`}
+                    </span>
+                    {u.parts.size > 0 && (
+                      <span className="shrink-0 text-muted tabular-nums" title={[...u.parts].join(", ")}>
+                        {u.parts.size === 1 ? "1 part" : `${u.parts.size} parts`}
+                      </span>
+                    )}
+                    <Versions at={null} to={[...u.versions].join(", ") || null} />
+                  </li>
+                ))}
+              </ul>
+            </Section>
           )}
           {links.answer.can && (links.answer.here?.model === "basepart" || used.size > 0) && <SendVersion {...part} takers={used.size} />}
         </>

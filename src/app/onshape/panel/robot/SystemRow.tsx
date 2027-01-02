@@ -5,8 +5,9 @@ import { Badge } from "@/components/ui/Badge";
 import type { Call } from "@/lib/panel/linksRun";
 import { canInsert, canUpdate, type Change, type Row } from "@/lib/panel/wholeRobot";
 import { seeChanges, type Changes } from "@/lib/panel/wholeRobotRun";
+import { Versions } from "../ui";
 
-// What a row says under the system's name, when it isn't simply at a version.
+// What a row says under the system's name, when its versions don't say it all.
 function Told({ row }: { row: Row }) {
   const n = <b translate="no">{row.system.newest?.label}</b>;
   const at = <b translate="no">{row.at}</b>;
@@ -14,27 +15,25 @@ function Told({ row }: { row: Row }) {
     case "no-final":
       return "No assembly linked yet: open it in Onshape and sync it to this system.";
     case "no-cad":
-      return row.copies.length ? "It never had an Update CAD, so there's nothing to compare with. Open its assembly and press Update CAD." : "No CAD to insert yet: open its assembly and press Update CAD.";
+      return row.copies.length ? "In the robot, but it never had an Update CAD: press it in the system's own assembly." : "Nothing to insert yet: press Update CAD in the system's own assembly.";
     case "out":
-      return row.system.studio ? "Not in the robot. It's a Part Studio: insert it in Onshape." : <>Not in the robot. Newest: {n}</>;
+      return row.system.studio ? "It's a Part Studio: insert it in Onshape." : null;
     case "basepart":
       return "Its Basepart is in the robot, not its Final assembly.";
     case "inside":
       return row.inside ? <>Inside <span translate="no">{row.inside}</span>: open that assembly to update it.</> : "Inside another assembly: open that one to update it.";
-    case "current":
-      return <>{at}, the newest</>;
-    case "older":
-      return <>In the robot: {at} · newest: {n}</>;
     case "newer":
-      return <>{at} is newer than its last Update CAD ({n}). Open its assembly and press Update CAD.</>;
+      return <>{at} is newer than its last Update CAD ({n}). Press Update CAD in its own assembly.</>;
     case "live":
-      return <>Its unfinished design is in the robot, with no version. Newest: {n}</>;
+      return "Its unfinished design is in the robot, with no version.";
     case "other":
-      return <>{at} isn&apos;t this robot&apos;s version. Its own newest: {n}</>;
+      return <>{at} is the other robot&apos;s version.</>;
     case "mixed":
       return "In the robot more than once, at different versions. Delete one in Onshape.";
     case "unknown":
-      return "Its version couldn't be read. Press Read again.";
+      return "Its version couldn't be read. Read the list again.";
+    default:
+      return null;
   }
 }
 
@@ -54,49 +53,43 @@ export function SystemRow({ row, misplaced, can, busy, call, onPick, onInsert, o
     seeChanges(call, system.final!, from!, to!, (say) => put({ say })).then((got) => put({ got }), (e: Error) => put({ error: e.message }));
   };
   const away = copies.some((c) => c.away);
-  const warn = state === "other" || state === "live" || state === "mixed" || state === "newer" || state === "basepart";
+  const todo = canUpdate(row) || canInsert(row);
+  const told = Told({ row });
+  const small = "min-h-7 text-xs font-semibold text-accent hover:underline disabled:opacity-50";
   return (
-    <li className="space-y-2 border-b border-line px-3 py-2.5">
-      <div className="flex items-start gap-2">
-        <button onClick={onPick} disabled={!copies.length} title={copies.length ? "Select it in Onshape" : undefined} className="min-h-9 min-w-0 flex-1 text-start enabled:hover:text-accent">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <b translate="no" dir="auto" className="min-w-0 truncate">
-              {system.name}
-            </b>
-            {copies.length > 1 && !system.studio && state !== "mixed" && <Badge tone="warn">In {copies.length} times</Badge>}
-            {copies.some((c) => c.suppressed) && <Badge tone="warn">Suppressed</Badge>}
-            {(away || misplaced) && <Badge tone="warn">Not in its place</Badge>}
-          </span>
-          <span className={`block text-xs ${warn ? "text-warn" : "text-muted"}`}>
-            <Told row={row} />
-          </span>
+    <li className="px-3 py-1">
+      <div className="flex min-h-9 items-center gap-2">
+        <button onClick={onPick} disabled={!copies.length} title={copies.length ? `${system.name}: show it in Onshape` : system.name} className="flex min-w-0 flex-1 items-center gap-1.5 text-start enabled:hover:text-accent">
+          <b translate="no" dir="auto" className="min-w-0 truncate">
+            {system.name}
+          </b>
+          {copies.length > 1 && !system.studio && state !== "mixed" && <Badge tone="warn">In {copies.length} times</Badge>}
+          {copies.some((c) => c.suppressed) && <Badge tone="warn">Suppressed</Badge>}
+          {(away || misplaced) && <Badge tone="warn">Not in its place</Badge>}
         </button>
-        {can && canUpdate(row) && (
-          <button onClick={onUpdate} disabled={busy} className="btn-primary h-9 shrink-0 px-3 text-xs active:scale-[0.98]">
-            Update
-          </button>
-        )}
-        {can && canInsert(row) && (
-          <button onClick={onInsert} disabled={busy} className="btn h-9 shrink-0 px-3 text-xs active:scale-[0.98]">
-            Insert
+        {state === "current" ? <Versions at={null} to={row.at} /> : todo && <Versions at={row.at} to={system.newest!.label} warn={state === "other"} />}
+        {can && todo && (
+          <button onClick={canInsert(row) ? onInsert : onUpdate} disabled={busy} className="btn h-8 w-18 shrink-0 justify-center px-2 text-xs active:scale-[0.98]">
+            {canInsert(row) ? "Insert" : "Update"}
           </button>
         )}
       </div>
+      {told && <p className={`text-xs ${state === "no-final" || state === "no-cad" || state === "inside" || state === "out" ? "text-muted" : "text-warn"}`}>{told}</p>}
+      {misplaced && !away && <p className="text-xs text-muted">One of its mates holds it where its own CAD doesn&apos;t have it.</p>}
       {(pair || (can && away)) && (
-        <div className="flex flex-wrap gap-x-4 text-xs font-semibold text-accent">
+        <div className="flex flex-wrap gap-x-4">
           {pair && (
-            <button onClick={see} aria-expanded={!!shown} className="min-h-8 hover:underline">
-              {shown ? "Hide changes" : "See changes"}
+            <button onClick={see} aria-expanded={!!shown} className={small}>
+              {shown ? "Hide changes" : "What changed"}
             </button>
           )}
           {can && away && (
-            <button onClick={onPlace} disabled={busy} className="min-h-8 hover:underline disabled:opacity-50">
+            <button onClick={onPlace} disabled={busy} className={small}>
               Put it in its place
             </button>
           )}
         </div>
       )}
-      {misplaced && !away && <p className="text-xs text-fg-2">None of its parts is where its own CAD has it: one of its mates holds it somewhere else.</p>}
       {shown && (shown.error ? <p className="text-xs text-bad">{shown.error}</p> : shown.got ? <ChangeLines got={shown.got} /> : <p className="text-xs text-muted">{shown.say}…</p>)}
     </li>
   );

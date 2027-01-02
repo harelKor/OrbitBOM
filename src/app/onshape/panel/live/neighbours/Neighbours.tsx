@@ -5,23 +5,16 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { Close } from "../Close";
 import type { StripProps } from "../strip";
 import { Near } from "./Near";
-import { SolidLine, SolidList } from "./Solid";
-import { useChoice, useNeighbours } from "./useNeighbours";
-import { useSolid } from "./useSolid";
+import { useNeighbours } from "./useNeighbours";
 
 const WEEK = 7 * 24 * 3600_000;
 
 // Neighbours (Harel, 2027-01-01): the robot's other systems drawn half see-through round the open one, in Onshape's own
-// view. Nothing is added to the document. Closed, they stay, and one line in the strip says so. Solid (2027-01-02): in a
-// Part Studio they can be the real parts instead, kept in the document.
+// view. Nothing is added to the document. Closed, they stay, and one line in the strip says so.
 export function Neighbours({ b, live, open, onClose }: StripProps & { open: boolean; onClose: () => void }) {
   const [more, setMore] = useState(false); // opened from its own line in the strip
   const wide = open || more;
-  const [{ solid: strong }] = useChoice(live?.robot?.id ?? null);
-  const solid = useSolid(b, live, wide, strong);
-  const n = useNeighbours(b, live, wide, solid.shown);
-  const [wantSolid, setWantSolid] = useState(false); // pressed, and none are in yet
-  const real = solid.can && (solid.shown || wantSolid);
+  const n = useNeighbours(b, live, wide);
   const [now] = useState(() => Date.now());
 
   // Opening the list shows them at once: that's what it was pressed for.
@@ -35,11 +28,9 @@ export function Neighbours({ b, live, open, onClose }: StripProps & { open: bool
     setMore(false);
     if (open) onClose();
   };
-  if (solid.busy) return <SolidLine solid={solid} onOpen={() => {}} />; // through Onshape's other tab and back
   if (!n.can) return null;
   const on = n.systems.filter((s) => n.on.has(s.id));
   if (!wide) {
-    if (solid.error || solid.shown) return <SolidLine solid={solid} onOpen={() => setMore(true)} />;
     if (!n.choice.shown || n.lost || (!on.length && !n.state)) return null;
     return (
       <div className="flex min-h-8 items-center gap-2 border-b border-line bg-info/10 ps-3 pe-1.5 text-xs">
@@ -59,26 +50,13 @@ export function Neighbours({ b, live, open, onClose }: StripProps & { open: bool
     <div className="space-y-2 border-b border-line p-3">
       <div className="flex items-center gap-2">
         <b>Neighbours</b>
-        {n.systems.length > 1 && !real && (
+        {n.systems.length > 1 && (
           <button onClick={() => n.change({ shown: true, on: all ? [] : null })} className="btn h-7 px-2 text-xs active:scale-[0.98]">
             {all ? "None" : "All"}
           </button>
         )}
         <Close onClose={close} />
       </div>
-      {solid.can && !n.noModel && (
-        <div className="grid grid-cols-2 gap-1">
-          {[
-            { label: "See-through", lit: !real, press: () => (setWantSolid(false), solid.shown && void solid.show(false)) },
-            { label: "Solid", lit: real, press: () => (setWantSolid(true), solid.context && !solid.shown && void solid.show(true)) },
-          ].map((x) => (
-            <button key={x.label} onClick={x.press} disabled={!!solid.busy} aria-pressed={x.lit} className={`btn h-8 justify-center text-xs active:scale-[0.98] ${x.lit ? "border-accent text-accent" : ""}`}>
-              {x.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {solid.can && solid.error && <p className="text-xs text-bad">{solid.error}</p>}
       {n.state && <p className={`text-xs ${n.state.bad ? "text-bad" : "text-muted"}`}>{n.state.text}</p>}
       {n.noModel ? (
         <p className="text-xs text-muted">This robot has no 3D in OrbitParts yet. It gets one with a system&apos;s first Update CAD.</p>
@@ -87,8 +65,7 @@ export function Neighbours({ b, live, open, onClose }: StripProps & { open: bool
       ) : !n.state && !n.systems.length ? (
         <p className="text-xs text-muted">The robot has no other system in its 3D yet.</p>
       ) : null}
-      {real && !n.noModel && n.systems.length > 0 && <SolidList key={live?.link?.systemId ?? ""} n={n} solid={solid} />}
-      {!real && !n.lost && n.systems.length > 0 && (
+      {!n.lost && n.systems.length > 0 && (
         <>
           <ul className="max-h-52 overflow-y-auto">
             {n.systems.map((s) => (

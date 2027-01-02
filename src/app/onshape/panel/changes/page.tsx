@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import Link from "next/link";
 import { db, schema } from "@/db";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { ModeProvider } from "@/components/shell/ModeContext";
@@ -11,6 +10,7 @@ import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { robotClosed } from "@/lib/projectAccess";
 import { robotScope } from "@/lib/robotScope";
 import { isUuid } from "@/lib/uuid";
+import { Said } from "../Head";
 import { PanelSignIn } from "../PanelSignIn";
 import { panelPlace } from "../place";
 import { ChangesPage } from "./ChangesPage";
@@ -22,13 +22,10 @@ const { robots, systems } = schema;
 export default async function PanelChangesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const params = await searchParams;
   const { ref, query } = panelPlace(params);
-  const say = (text: React.ReactNode) => (
-    <div className="space-y-4 p-4 text-sm">
-      <Link href={`/onshape/panel?${query}`} className="text-xs text-accent">
-        ← Back
-      </Link>
-      <div className="text-muted">{text}</div>
-    </div>
+  const say = (body: React.ReactNode) => (
+    <Said title="Update" query={query}>
+      {body}
+    </Said>
   );
   const member = await getMember();
   if (!member) return say(<PanelSignIn />);

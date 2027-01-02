@@ -7,6 +7,7 @@ import { onshapeUrl, parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url"
 import { branchRobotLabel, isPrototypes } from "@/config/robotKinds";
 import { keptDocVersions } from "@/lib/versions/docVersions";
 import { ReplaceBasepartForm, SyncBasepartForm } from "./BasepartForms";
+import { Head } from "./Head";
 import { LinkAssemblyForm } from "./LinkAssemblyForm";
 import { PanelHome } from "./PanelHome";
 import { PrototypeStudioForm } from "./PrototypeStudioForm";
@@ -21,8 +22,7 @@ const { robots, systems } = schema;
 // The right panel of an Onshape assembly or Part Studio (plan §4). Onshape opens it as
 // /onshape/panel?server={$server}&documentId={$documentId}&workspaceOrVersion={$workspaceOrVersion}&workspaceOrVersionId={$workspaceOrVersionId}&elementId={$elementId}
 // (the older ...&workspaceId={$workspaceId} still works), with &kind=partstudio from the Part
-// Studio extension. Linked, it shows Update system, Comment, View BOM and View CAD (Harel,
-// 2026-11-09); a Basepart shows its own home (Harel, 2026-11-12). Otherwise (Harel, 2026-11-12):
+// Studio extension. Linked, it shows PanelHome (Harel, 2026-11-09); a Basepart shows its own home (Harel, 2026-11-12). Otherwise (Harel, 2026-11-12):
 //   - a Part Studio: Sync as prototype when there is a Prototypes entry (Harel, 2026-12-20: its BOM
 //     and 3D straight from the Part Studio), and Sync as system Basepart (admins: also Sync as
 //     robot Basepart);
@@ -33,17 +33,22 @@ const { robots, systems } = schema;
 export default async function OnshapePanelPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const place = panelPlace(await searchParams);
   const body = await panelBody(place.ref, place.query, place.kind);
-  // Insert (Harel, 2026-11-21) works in any Part Studio or assembly, linked or not; a linked one
-  // has its own Insert tile.
+  const member = await getMember(); // kept for the request
   const linked = body && typeof body === "object" && "type" in body && body.type === PanelHome;
+  if (linked) return <div className="text-sm">{body}</div>;
+  // Insert (Harel, 2026-11-21) works in any Part Studio or assembly, linked or not.
   return (
-    <div className="p-4 text-sm">
-      {body}
-      {place.ref?.eid && !linked && (
-        <Link href={`/onshape/panel/insert?${place.query}`} className="btn mt-6 flex min-h-11 w-full items-center justify-center active:scale-[0.98]">
-          ⤓ Insert parts from a robot or the shelf
-        </Link>
-      )}
+    <div className="text-sm">
+      <Head title="OrbitParts" name={place.ref?.eid ? "This tab isn't linked yet" : null} />
+      <div className="space-y-3 p-3">
+        {member && place.ref?.wvm === "w" && place.ref.eid && <h2 className="px-1 font-semibold">What is this tab?</h2>}
+        {body}
+        {place.ref?.eid && (
+          <Link href={`/onshape/panel/insert?${place.query}`} className="btn flex min-h-11 w-full items-center justify-center active:scale-[0.98]">
+            Insert parts from a robot or the shelf
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
@@ -125,6 +130,7 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
   const url = onshapeUrl(ref);
 
   if (kind === "partstudio") {
+    const entries = active.filter((r) => isPrototypes(r.kind)).map(({ id, name }) => ({ id, name }));
     const basepart = (
       <SyncBasepartForm
         studioUrl={url}
@@ -133,13 +139,13 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
         systems={systemRows.filter((s) => activeIds.has(s.robotId) && !s.basepartUrl).map(({ id, name, robotId }) => ({ id, name, robotId }))}
         isAdmin={member.isAdmin}
         onshapeConnected={member.onshapeConnected}
+        first={!entries.length}
       />
     );
-    const entries = active.filter((r) => isPrototypes(r.kind)).map(({ id, name }) => ({ id, name }));
     if (!entries.length) return basepart;
     const entryIds = new Set(entries.map((e) => e.id));
     return (
-      <div className="space-y-6">
+      <div className="space-y-2">
         <PrototypeStudioForm
           studioUrl={url}
           query={query}
@@ -158,7 +164,7 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
   const replaceRobots = member.isAdmin ? active.filter((r) => r.basepartKind === "partstudio" && inDoc(r.basepartUrl, ref)).map(({ id, name }) => ({ id, name })) : [];
   if (replaceSystems.length) return <ReplaceBasepartForm assemblyUrl={url} query={query} systems={replaceSystems} robots={replaceRobots} />;
 
-  const linkForm = (divided: boolean) => (
+  const linkForm = (first: boolean) => (
     <LinkAssemblyForm
       assemblyUrl={url}
       query={query}
@@ -168,16 +174,16 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
       layoutsFor={active.filter((r) => r.layoutsDid === ref.did).map((r) => r.name)}
       onshapeConnected={member.onshapeConnected}
       isAdmin={member.isAdmin}
-      divided={divided}
+      first={first}
       otherBranch={otherBranch}
     />
   );
   if (replaceRobots.length)
     return (
-      <div className="space-y-6">
+      <div className="space-y-2">
         <ReplaceBasepartForm assemblyUrl={url} query={query} systems={[]} robots={replaceRobots} />
-        {linkForm(true)}
+        {linkForm(false)}
       </div>
     );
-  return linkForm(false);
+  return linkForm(true);
 }

@@ -27,13 +27,13 @@ export default tutorial({
     "to check",
   ],
   help: ["/onshape/panel/comments"],
-  intro: `The panel's **Comment** page is for writing and answering comments while the model is open in Onshape next to it. It has no 3D view of its own: the comments are the same ones the CAD page shows, so anything written here is seen there too (see [Comment on the CAD](/tutorials/cad/cad-comments)).`,
+  intro: `The panel's **Comments** page is for writing and answering comments while the model is open in Onshape next to it. It has no 3D view of its own: the comments are the same ones the CAD page shows, so anything written here is seen there too (see [Comment on the CAD](/tutorials/cad/cad-comments)).`,
   steps: [
     {
       title: "Open Comment in the panel",
-      body: `In a linked assembly or Part Studio, open the **OrbitBOM** panel and press **Comment**. The orange number on the tile is how many comments are still open there.`,
+      body: `In a linked assembly or Part Studio, open the **OrbitBOM** panel and press **Comments**. The orange number beside it is how many are still open there.`,
       video: "panel-comments/1",
-      shot: "onshape: a linked system's panel home with open comments (orange badge on Comment); press Comment; the Comments page opens (system name · Comments, ← Back); end there.",
+      shot: "onshape: a linked system's panel home with open comments (orange badge on Comments); press Comments; the Comments page opens (Comments and the system name, a back arrow); end there.",
     },
     {
       title: "Write what should change",
@@ -70,13 +70,13 @@ Press a comment's part tag to see its system in 3D right in the panel, with the 
   ],
   tips: [
     "Comments on a **Basepart** go on the Basepart model and aren't tied to an Onshape version.",
-    "For comments pinned to a face or edge in 3D, write them on the CAD page instead: **View CAD** on the panel opens it in a new tab.",
+    "For comments pinned to a face or edge in 3D, write them on the CAD page instead: **CAD page** on the panel opens it in a new tab.",
     "Admins can **Start DR** / **Finish DR** from here too, like on the CAD page. See [Design Reviews](/tutorials/cad/design-reviews).",
   ],
   troubleshoot: [
     {
       problem: "**Add comment** stays on *Finding the Onshape version…*",
-      fix: "The panel is asking which Onshape version you're on. Give it a few seconds; if it never ends, press **← Back** and open Comment again.",
+      fix: "The panel is asking which Onshape version you're on. Give it a few seconds; if it never ends, press the back arrow and open Comments again.",
     },
     {
       problem: "“That picture couldn't be read.”",

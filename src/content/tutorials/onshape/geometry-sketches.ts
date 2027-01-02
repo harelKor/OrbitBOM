@@ -30,11 +30,11 @@ export default tutorial({
   steps: [
     {
       title: "Open Geometry from the Basepart's panel",
-      body: `Open the Basepart's Part Studio (or its assembly) in Onshape and the **OrbitBOM** panel. On the Basepart's home (*Robot · Basepart* on top), press the small **Geometry** button beside the name.
+      body: `Open the Basepart's Part Studio (or its assembly) in Onshape and the **OrbitBOM** panel. On the Basepart's home (*Basepart* beside the system's name), press **Geometry** at the bottom.
 
 The list of sketches loads from Onshape after a moment (*Loading the sketches…*).`,
       video: "geometry-sketches/1",
-      shot: "onshape: a linked Basepart's panel home; press the small Geometry button beside the name; the Geometry page opens (Basepart · Geometry, the system name, ← Back) and the sketch list loads; end on the list.",
+      shot: "onshape: a linked Basepart's panel home; press Geometry at the bottom; the Geometry page opens (Geometry, Basepart and the system name, a back arrow) and the sketch list loads; end on the list.",
     },
     {
       title: "Tick the sketches to show",
@@ -60,7 +60,7 @@ A sketch that was deleted in Onshape stays in the list so you can untick it.`,
     },
   ],
   tips: [
-    "The same sketch picker is in **Sync as system Basepart**, so you can choose them when you first link the Part Studio.",
+    "The same sketch picker is under **A system's Basepart**, so you can choose them when you first link the Part Studio.",
     "Saving Geometry spends a few Onshape calls (hover the button to see how many), so pick everything and save once.",
   ],
   troubleshoot: [

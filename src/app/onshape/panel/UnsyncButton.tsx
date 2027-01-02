@@ -16,7 +16,7 @@ export function UnsyncButton({ target, model, query, what, owner }: { target: { 
     });
   if (!asking)
     return (
-      <button type="button" className="btn mt-1 min-h-11 w-full text-muted active:scale-[0.98]" onClick={() => setAsking(true)}>
+      <button type="button" className="block min-h-9 w-full text-center text-xs text-muted hover:text-fg hover:underline" onClick={() => setAsking(true)}>
         Unsync from {owner}
       </button>
     );

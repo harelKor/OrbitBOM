@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { HUB, hubOf, shortVersion, standing, type Link, type Version } from "@/lib/panel/links";
 import { insertParts, partsOfDoc, readHistory, takenParts, type Shelf } from "@/lib/panel/linksRun";
-import { Close } from "../live/Close";
 import { destOf, DestPick, firstDest, type Chosen } from "./DestPick";
 import type { Part } from "./part";
 import { nameOf } from "./useLinks";
@@ -12,7 +11,7 @@ import { nameOf } from "./useLinks";
 // whole system stands on one Basepart version; a system that already derives straight from it keeps its way.
 type Base = { did: string; wid: string | null; name: string };
 
-export function InsertBasepart({ b, call, links, run, busy, onClose }: Part & { onClose: () => void }) {
+export function InsertBasepart({ b, call, links, run, busy }: Part) {
   const { doc, answer, sources } = links;
   const bases = useMemo<Base[]>(() => {
     const known = answer.sources.filter((k) => k.model === "basepart").map((k) => ({ did: k.did, wid: k.wid, name: nameOf(k, answer.here), mine: k.systemId === answer.here?.systemId, used: sources.some((s) => s.did === k.did) }));
@@ -85,12 +84,6 @@ export function InsertBasepart({ b, call, links, run, busy, onClose }: Part & { 
 
   return (
     <div>
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <h2 className="min-w-0 flex-1 truncate font-semibold">
-          Insert from <span translate="no">{base?.name ?? "Basepart"}</span> {version && <span translate="no">{shortVersion(version.name)}</span>}
-        </h2>
-        <Close onClose={onClose} />
-      </div>
       {!base ? (
         <p className="p-3 text-muted">This system has no Basepart linked in OrbitParts.</p>
       ) : (
@@ -104,6 +97,14 @@ export function InsertBasepart({ b, call, links, run, busy, onClose }: Part & { 
                   </option>
                 ))}
               </select>
+            )}
+            {version && (
+              <p className="text-xs text-muted">
+                <b translate="no" className="text-fg">
+                  {base.name} {shortVersion(version.name)}
+                </b>
+                &apos;s parts
+              </p>
             )}
             <DestPick doc={doc} value={chosen} onChange={setChosen} />
             {(straight.length > 0 || !hub) && (

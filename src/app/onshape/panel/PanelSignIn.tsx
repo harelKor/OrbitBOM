@@ -43,7 +43,6 @@ export function PanelSignIn() {
 
   return (
     <div className="space-y-3">
-      <h1 className="text-base font-semibold">OrbitParts</h1>
       {state === "waiting" && code ? (
         <>
           <p className="text-muted">In the window that opened, sign in with your team Google account if it asks, then type this code:</p>
@@ -62,7 +61,7 @@ export function PanelSignIn() {
         </>
       ) : (
         <>
-          <p className="text-muted">Sign in with your team Google account to see this assembly&apos;s BOM.</p>
+          <p className="text-muted">Sign in with your team Google account to use OrbitParts inside Onshape.</p>
           <button className="btn-primary min-h-11 w-full active:scale-[0.98]" onClick={signIn}>
             Sign in
           </button>

@@ -11,10 +11,10 @@ export default hebrew({
 > עמודי ה-BOM ממשיכים להראות את גרסת ה-BOM של כל מערכת עד ה-Update BOM הבא. רק עמוד ה-CAD מראה עדכון CAD לפני כן.`,
   steps: [
     {
-      title: "לחצו Update system, ואז Update CAD",
-      body: `ב-assembly ה-Final של המערכת, פתחו את חלונית **OrbitBOM** ולחצו **Update system**. בחלון שנפתח, לחצו **Update CAD** (*See what changed, then move the 3D views and the CAD version tree to now*).
+      title: "לחצו Update CAD",
+      body: `ב-assembly ה-Final של המערכת, פתחו את חלונית **OrbitBOM** ולחצו **Update CAD** (*The 3D views and the CAD version tree*).
 
-באריח כתוב *Checking Onshape for changes…* בזמן ש-OrbitParts משווה את ה-assembly לעדכון ה-CAD האחרון.`,
+על הכפתור כתוב *Checking Onshape for changes…* בזמן ש-OrbitParts משווה את ה-assembly לעדכון ה-CAD האחרון.`,
     },
     {
       title: "לעבור על מה שהשתנה",
@@ -43,7 +43,7 @@ export default hebrew({
       title: "אישור עם Commit CAD",
       body: `לחצו **Commit CAD**. זה הכל או כלום: כל שינוי ברשימה נלקח.
 
-אחר כך באריח כתוב *Updating the 3D views…* בזמן שמודל התלת-ממד והתמונות נבנים מחדש בדפדפן שלכם. השאירו את החלונית פתוחה עד שכתוב משהו כמו *CAD updated as V12 v1. 3D views updated (9 Onshape calls).*`,
+אחר כך על הכפתור כתוב *Updating the 3D views…* בזמן שמודל התלת-ממד והתמונות נבנים מחדש בדפדפן שלכם. השאירו את החלונית פתוחה עד שכתוב משהו כמו *CAD updated as V12 v1. 3D views updated (9 Onshape calls).*`,
     },
     {
       title: "למצוא אותו בעץ הגרסאות",
@@ -62,11 +62,11 @@ export default hebrew({
   troubleshoot: [
     {
       problem: "“Connect your Onshape account first (Profile → Connect Onshape).”",
-      fix: "‏Update CAD רץ על חשבון ה-Onshape שלכם. חברו אותו ב**פרופיל**, ואז לחצו שוב Update system.",
+      fix: "‏Update CAD רץ על חשבון ה-Onshape שלכם. חברו אותו ב**פרופיל**, ואז לחצו שוב Update CAD.",
     },
     {
       problem: "“The update didn't get an answer. Check the connection and try again.”",
-      fix: "האתר או Onshape לא ענו בזמן. בדקו את האינטרנט, חכו דקה ולחצו שוב על האריח. שום דבר לא נשמר חצי.",
+      fix: "האתר או Onshape לא ענו בזמן. בדקו את האינטרנט, חכו דקה ולחצו שוב על הכפתור. שום דבר לא נשמר חצי.",
     },
     {
       problem: "“… The 3D views didn't update: …”",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssemblyDefinition } from "@/lib/model/assembly";
-import { AT_ORIGIN, askAbout, canInsert, canUpdate, changesOf, groupWith, homeward, insertOf, lineOf, newlyBroken, outOfPlace, overlapsBetween, reversed, rowsOf, stillThere, updatesOf, type AsmFeatures, type RobotSystem } from "./wholeRobot";
+import { AT_ORIGIN, askAbout, canInsert, canUpdate, changesOf, groupWith, homeward, groupsOf, insertOf, newlyBroken, outOfPlace, overlapsBetween, reversed, rowsOf, stillThere, sumUp, todoOf, updatesOf, type AsmFeatures, type RobotSystem } from "./wholeRobot";
 
 const at = (mm: number) => AT_ORIGIN.map((x, i) => (i === 3 ? mm / 1000 : x));
 const V = (label: string, day: number, mv = `m-${label}`) => ({ label, at: `2027-01-0${day}T10:00:00Z`, mv });
@@ -85,9 +85,14 @@ describe("what's sent", () => {
     expect(insertOf(rows).transformGroups).toEqual([{ transform: AT_ORIGIN, instances: [{ documentId: "d500", elementId: "asm", versionId: "v3", isAssembly: true, isWholePartStudio: false }] }]);
   });
 
-  it("the strip says another robot's system before anything else", () => {
-    expect(lineOf(rows)).toMatchObject({ kind: "one", name: "300", newest: "V3", at: "V1", out: 1 });
-    expect(lineOf(rowsOf([system("300")], robot([{ s: "300", v: "v3" }])))).toBeNull();
+  it("the strip has what to update and what to insert, the page every system once", () => {
+    const todo = todoOf(rows);
+    expect([todo.update, todo.insert].map((l) => l.map((r) => r.system.name))).toEqual([["300"], [rows.find(canInsert)!.system.name]]);
+    expect(sumUp(todo)).toBe("1 system to update, 1 not in");
+    expect(sumUp({ update: [], insert: todo.insert })).toBe("1 system isn't in the robot");
+    const g = groupsOf(rows);
+    expect([...g.update, ...g.insert, ...g.fine, ...g.rest].map((r) => r.system.id).sort()).toEqual(rows.map((r) => r.system.id).sort());
+    expect(groupsOf(rowsOf([system("300")], robot([{ s: "300", v: "v3" }]))).fine).toHaveLength(1);
   });
 });
 

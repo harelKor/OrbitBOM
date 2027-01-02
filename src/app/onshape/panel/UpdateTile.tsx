@@ -1,91 +1,59 @@
 "use client";
 
-import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { Dialog } from "@/components/Dialog";
-import { scopedTitle } from "@/lib/robotScope";
+import { CALL_COSTS } from "@/config/callCosts";
 import { useBridge } from "./live/useBridge";
-import { tileClass, TileBody } from "./tiles";
+import { UpdateButton } from "./UpdateButton";
 import { useBomUpdate } from "./useBomUpdate";
 import { useModelUpdate } from "./useModelUpdate";
 
-type Props = { systemId: string; robotId: string; robotLabel?: string | null; scope?: string | null };
+// The words of the three updates, one place for all.
+export const BOM = { icon: "list", title: "Update BOM", sub: "Parts and amounts, as the BOM's next version", cost: CALL_COSTS.checkBom } as const;
+export const CAD = { icon: "cube", title: "Update CAD", sub: "The 3D views and the CAD version tree", cost: CALL_COSTS.checkCad } as const;
+export const BASE = { icon: "cube", title: "Update Basepart", sub: "The Basepart's 3D and version tree", cost: CALL_COSTS.checkCad } as const;
 
 // In the extension's window the changes are shown on Onshape's own model, on a page of their own (changes/); in
 // Onshape's panel, and with an old copy of the extension, in the Commit window as before.
-// One line to the extension per page: this tile has the panel home's.
-export function UpdateTile(props: Props) {
-  const { bridge } = useBridge();
-  const goTo = useChangesPage(`systemId=${props.systemId}`);
-  return <UpdateSystemTile {...props} goTo={bridge >= 2 ? goTo : undefined} />;
-}
-export function useChangesPage(owner: string) {
+function useChangesPage(owner: string) {
   const router = useRouter();
   const query = useSearchParams().toString();
   return (go: "bom" | "cad" | "basepart") => router.push(`/onshape/panel/changes?${query}&${owner}&go=${go}`);
 }
 
-// Update system in the Onshape panel (Harel, 2026-11-11): a window with two big buttons.
-// Update BOM checks Onshape and opens the Commit window right there (the commit makes Onshape's
-// "V<next> BOM release" version, and moves the 3D views too when ticked). Update CAD moves this
-// system's 3D and the CAD version tree to the assembly as it is now, after its own Commit window
-// (Harel, 2026-11-13): a new Onshape version when "Create version" is ticked, else a sub-version
-// "V12 v1". Members don't browse the app from inside Onshape, so it never goes to the system
-// page; the 3D rebuild runs from here. On Robot A / Robot B every button, window and note names
-// the robot (`robotLabel` "Robot B", `scope` "Robot B · Intake"; Harel, 2026-12-16): they share
-// the CAD as Onshape branches.
-export function UpdateSystemTile({ systemId, robotId, robotLabel = null, scope = null, goTo }: Props & { goTo?: (go: "bom" | "cad") => void }) {
-  const [choose, setChoose] = useState(false);
+// Update BOM checks Onshape and opens the Commit window right there (the commit makes Onshape's "V<next> BOM release"
+// version, and moves the 3D views too when ticked). Update CAD moves this system's 3D and the CAD version tree to the
+// assembly as it is now, after its own Commit window (Harel, 2026-11-13): a new Onshape version when "Create version" is
+// ticked, else a sub-version "V12 v1". Members don't browse the app from inside Onshape, so neither goes to the system
+// page; the 3D rebuild runs from here. On Robot A / Robot B every window and note names the robot (`scope` "Robot B ·
+// Intake"; Harel, 2026-12-16): they share the CAD as Onshape branches. Two buttons at once, no window to choose in
+// between (Harel, 2027-01-02).
+export function UpdateSystem({ systemId, robotId, scope = null, onModel = true }: { systemId: string; robotId: string; scope?: string | null; onModel?: boolean }) {
+  const { bridge } = useBridge();
+  const goTo = useChangesPage(`systemId=${systemId}`);
   const bom = useBomUpdate(systemId, robotId, scope);
   const cad = useModelUpdate("final", { systemId }, robotId, scope);
   const busy = bom.busy || cad.busy;
-  const shownNote = cad.note ?? bom.note;
-  const sub = cad.status ?? bom.status ?? (bom.waiting ? `${bom.waiting} ${bom.waiting === 1 ? "change" : "changes"} waiting: tap to commit` : (shownNote?.text ?? "Update the BOM or the CAD from Onshape"));
+  const go = onModel && bridge >= 2;
   return (
-    <>
-      <button
-        type="button"
-        disabled={busy}
-        aria-busy={busy}
-        onClick={() => (bom.reopen ? bom.reopen() : setChoose(true))}
-        className={tileClass("accent")}
-      >
-        <TileBody icon={busy ? "" : "⟳"} title={busy ? "Loading…" : scopedTitle("Update system", robotLabel)} sub={sub} subClass={shownNote?.bad && !busy ? "!text-rose-200" : ""} />
-        {busy && <span className="absolute top-1/2 left-9 h-8 w-8 -translate-y-1/2 animate-spin rounded-full border-4 border-white/30 border-t-white" aria-hidden />}
-      </button>
-
-      <Dialog open={choose} onClose={() => setChoose(false)} title={scopedTitle("Update system", scope)} width="w-[min(34rem,calc(100vw-2rem))]">
-        <div className="grid gap-3 min-[420px]:grid-cols-2">
-          <button
-            type="button"
-            className={tileClass("accent")}
-            onClick={() => {
-              setChoose(false);
-              if (goTo) goTo("bom");
-              else bom.check();
-            }}
-            {...costHint(CALL_COSTS.checkBom)}
-          >
-            <TileBody icon="☰" title={scopedTitle("Update BOM", robotLabel)} sub={scope ? `Check Onshape and commit ${scope}'s next BOM version` : "Check Onshape and commit the BOM's next version"} />
-          </button>
-          <button
-            type="button"
-            className={tileClass("violet")}
-            {...costHint(CALL_COSTS.checkCad)}
-            onClick={() => {
-              setChoose(false);
-              if (goTo) goTo("cad");
-              else cad.check();
-            }}
-          >
-            <TileBody icon="◈" title={scopedTitle("Update CAD", robotLabel)} sub={scope ? `See what changed, then move ${scope}'s 3D views and CAD version tree to now` : "See what changed, then move the 3D views and the CAD version tree to now"} />
-          </button>
-        </div>
-      </Dialog>
-
+    <div className="space-y-2">
+      <UpdateButton {...BOM} u={bom} disabled={busy} main waiting={bom.waiting} onPress={go ? () => goTo("bom") : undefined} />
+      <UpdateButton {...CAD} u={cad} disabled={busy} waiting={cad.window?.changes.length} onPress={go ? () => goTo("cad") : undefined} />
       {cad.dialog}
       {bom.dialog}
+    </div>
+  );
+}
+
+// A Basepart (Harel, 2026-11-12, 2026-11-13) has no BOM, so its update is its 3D model (its Part Studio or assembly, and
+// its Geometry sketches), like Update CAD. A system's Basepart, or the robot's own when `systemId` is null.
+export function UpdateBasepart({ robotId, systemId, scope = null, onModel = true }: { robotId: string; systemId: string | null; scope?: string | null; onModel?: boolean }) {
+  const { bridge } = useBridge();
+  const goTo = useChangesPage(`${systemId ? `systemId=${systemId}` : `robotId=${robotId}`}&model=basepart`);
+  const u = useModelUpdate("basepart", systemId ? { systemId } : { robotId }, robotId, scope);
+  return (
+    <>
+      <UpdateButton {...BASE} u={u} disabled={u.busy} main waiting={u.window?.changes.length} onPress={onModel && bridge >= 2 ? () => goTo("basepart") : undefined} />
+      {u.dialog}
     </>
   );
 }

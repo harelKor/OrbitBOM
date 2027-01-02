@@ -10,7 +10,7 @@ export default hebrew({
   steps: [
     {
       title: "פתיחת Geometry מהחלונית של ה-Basepart",
-      body: `פתחו ב-Onshape את ה-Part Studio של ה-Basepart (או את ה-assembly שלו) ואת חלונית **OrbitBOM**. בבית של ה-Basepart (*Robot · Basepart* למעלה), לחצו על הכפתור הקטן **Geometry** ליד השם.
+      body: `פתחו ב-Onshape את ה-Part Studio של ה-Basepart (או את ה-assembly שלו) ואת חלונית **OrbitBOM**. בבית של ה-Basepart (*Basepart* ליד שם המערכת), לחצו **Geometry** למטה.
 
 רשימת הסקיצות נטענת מ-Onshape אחרי רגע (*Loading the sketches…*).`,
     },
@@ -32,7 +32,7 @@ export default hebrew({
     },
   ],
   tips: [
-    "אותו בורר סקיצות נמצא ב-**Sync as system Basepart**, כך שאפשר לבחור אותן כבר כשמקשרים את ה-Part Studio בפעם הראשונה.",
+    "אותו בורר סקיצות נמצא תחת **A system's Basepart**, כך שאפשר לבחור אותן כבר כשמקשרים את ה-Part Studio בפעם הראשונה.",
     "שמירת Geometry מוציאה כמה קריאות Onshape (רחפו מעל הכפתור כדי לראות כמה), אז בחרו הכל ושמרו פעם אחת.",
   ],
   troubleshoot: [

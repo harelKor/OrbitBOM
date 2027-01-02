@@ -34,7 +34,7 @@ export function ShelfList({ query, readOnly, items }: { query: string; readOnly:
           const on = chosen.includes(i.id);
           return (
             <li key={i.id}>
-              <button type="button" onClick={() => toggle(i.id)} aria-pressed={on} className={`press flex min-h-12 w-full items-center gap-2 rounded-lg border p-1.5 text-left active:scale-[0.98] ${on ? "border-accent bg-accent/15" : "border-border bg-surface hover:bg-raised"}`}>
+              <button type="button" onClick={() => toggle(i.id)} aria-pressed={on} className={`press flex min-h-12 w-full items-center gap-2 rounded-lg border p-1.5 text-left active:scale-[0.98] ${on ? "border-accent bg-accent/15" : "border-line bg-surface hover:bg-raised"}`}>
                 {i.thumb ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={i.thumb} alt="" className="h-10 w-10 shrink-0 rounded bg-white object-contain" loading="lazy" />
@@ -63,7 +63,7 @@ export function ShelfList({ query, readOnly, items }: { query: string; readOnly:
         </div>
       )}
       {readOnly && <p className="text-xs text-warn">This tab is a version: open the workspace to insert.</p>}
-      <div className="sticky bottom-0 flex items-center gap-2 bg-bg py-2">
+      <div className="sticky bottom-0 flex items-center gap-2 bg-ink py-2">
         <span className="flex-1 text-xs text-muted tabular-nums">{chosen.length ? `${chosen.length} picked` : "Tap items to pick them."}</span>
         <button type="button" className="btn btn-primary min-h-9 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60" disabled={!chosen.length || busy || readOnly} onClick={() => void insert()}>
           {busy ? "Inserting…" : "Insert"}

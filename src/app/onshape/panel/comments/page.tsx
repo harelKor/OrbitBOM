@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
-import Link from "next/link";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { loadCadPair } from "@/lib/data/cadPair";
@@ -11,6 +10,7 @@ import { listDesignReviews } from "@/lib/reviews/designReviews";
 import { tagComments } from "@/lib/reviews/robots";
 import { isUuid } from "@/lib/uuid";
 import { branchRobotLabel } from "@/config/robotKinds";
+import { Head, Said } from "../Head";
 import { PanelSignIn } from "../PanelSignIn";
 import { panelPlace } from "../place";
 import { PanelComments } from "./PanelComments";
@@ -26,9 +26,9 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
   const member = await getMember();
   if (!member)
     return (
-      <div className="p-4 text-sm">
+      <Said title="Comments" query={query}>
         <PanelSignIn />
-      </div>
+      </Said>
     );
 
   const systemId = isUuid(params.systemId ?? "") ? params.systemId! : null;
@@ -40,7 +40,11 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
     systemName = s?.name ?? null;
   }
   const [robot] = robotId ? await db.select({ name: robots.name, kind: robots.kind }).from(robots).where(eq(robots.id, robotId)) : [];
-  if (!robotId || !robot) return <p className="p-4 text-sm text-muted">That system is gone. Reopen the panel.</p>;
+  if (!robotId || !robot) return (
+    <Said title="Comments" query={query}>
+      That system is gone. Open the page again.
+    </Said>
+  );
 
   const [mode, comments, systemRows, partRows, designReviews, allSystems, [lastVersion], pair] = await Promise.all([
     getMode(),
@@ -69,19 +73,9 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
   const partList = partRows.flatMap((p) => (p.did && p.eid && p.pid && p.systemId ? [{ key: partKey(p.did, p.eid, p.pid), name: p.name || p.onshapeName || p.number || "Unnamed part", systemId: p.systemId }] : []));
 
   return (
-    <div className="space-y-4 p-4 text-sm">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs text-muted">{robot.name}</p>
-          <h1 className="truncate text-lg font-semibold text-fg">
-            {robotLabel && <span className="mr-1.5 inline-block rounded-md bg-accent px-1.5 py-0.5 align-[0.1em] text-sm text-white">{robotLabel}</span>}
-            {systemName ?? "Whole robot"} · Comments
-          </h1>
-        </div>
-        <Link href={`/onshape/panel?${query}`} className="btn h-9 shrink-0 px-3 text-xs active:scale-[0.98]">
-          ← Back
-        </Link>
-      </div>
+    <div className="text-sm">
+      <Head title="Comments" query={query} robot={robotLabel} name={`${params.model === "basepart" ? "Basepart · " : ""}${systemName ?? (robotLabel ? "Whole robot" : robot.name)}`} />
+      <div className="p-3">
       <PanelComments
         robotId={robotId}
         robotLabel={robotLabel}
@@ -98,6 +92,7 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
         model={params.model === "basepart" ? "basepart" : "final"}
         reviews={{ list: designReviews, nextVersion: (lastVersion?.seq ?? 0) + 1, systems: allSystems }}
       />
+      </div>
     </div>
   );
 }

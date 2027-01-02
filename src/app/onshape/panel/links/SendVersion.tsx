@@ -39,7 +39,7 @@ export function SendVersion({ call, links, run, busy, takers }: Part & { takers:
     });
   return (
     <form
-      className="space-y-2 p-3"
+      className="space-y-2 border-b border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
         void send();

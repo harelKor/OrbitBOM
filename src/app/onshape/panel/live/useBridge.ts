@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BRIDGE, type AnswerOf, type AskOf, type FromOnshape, type Picked, type Place, type PopOf, type ToOnshape } from "@/lib/panel/bridge";
 
 // A page's line to the extension around it (the strip's, and since bridge 2 the window's pages'): a private channel it
@@ -27,7 +28,18 @@ export type Bridge = {
   ask: Ask;
 };
 
+// One line for each page, held by the panel's layout (Harel, 2027-01-02: every page follows Onshape's dark theme, also one
+// that asks nothing of the extension). A new page gets a new line, and what the last one drew goes with the old.
+const Line = createContext<Bridge | null>(null);
 export function useBridge(): Bridge {
+  const b = useContext(Line);
+  if (!b) throw new Error("useBridge is for the panel's pages.");
+  return b;
+}
+export const PanelBridge = ({ children }: { children: React.ReactNode }) => createElement(Held, { key: usePathname() }, children);
+const Held = ({ children }: { children?: React.ReactNode }) => createElement(Line.Provider, { value: useLine() }, children);
+
+function useLine(): Bridge {
   const port = useRef<MessagePort | null>(null);
   const asked = useRef(new Map<number, { ok: (x: unknown) => void; no: (e: Error) => void }>());
   const count = useRef(0);
@@ -109,5 +121,5 @@ export function useBridge(): Bridge {
     [tell],
   ) as Ask;
 
-  return { bridge, place, ...picked, pin, again, shown, key, pop, popped, tap, tell, ask };
+  return useMemo(() => ({ bridge, place, ...picked, pin, again, shown, key, pop, popped, tap, tell, ask }), [bridge, place, picked, pin, again, shown, key, pop, popped, tap, tell, ask]);
 }

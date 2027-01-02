@@ -158,7 +158,7 @@ export function PanelComments({
   };
 
   const list = (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="flex items-center gap-1.5">
         <StateFilterMenu value={stateFilter} onChange={setStateFilter} />
         <ReviewFilterMenu
@@ -170,8 +170,6 @@ export function PanelComments({
           }}
         />
         {openReview && <span className="min-w-0 truncate text-[0.6875rem] font-semibold text-info">{openReview.name} open</span>}
-        <span className="flex-1" />
-        {me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} compact />}
       </div>
       {sections.length ? (
         sections.map((s) => <CommentSection key={s.id ?? "robot"} name={s.name} comments={s.comments} />)
@@ -184,11 +182,14 @@ export function PanelComments({
   return (
     <SnipMe.Provider value={me.id}>
     <CommentContext.Provider value={{ me, canTick, canApprove, quick: true, reviews: reviews.list, open: (c) => setWindowed(c.id), focus: onModel ? (c) => setCurrent(c.id) : setIn3d, fixedHere: onModel ? (c) => versionHere(b, c) : undefined }}>
-    <div className="space-y-5">
+    <div className="space-y-3">
       {!adding ? (
-        <button type="button" className="btn-primary h-10 w-full justify-center active:scale-[0.98]" onClick={() => setAdding(true)}>
-          {where ? `+ Comment on ${where}` : "+ Add comment"}
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn-primary h-10 flex-1 justify-center active:scale-[0.98]" onClick={() => setAdding(true)}>
+            + Add comment
+          </button>
+          {me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} compact />}
+        </div>
       ) : writeOn ? (
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
           <Write

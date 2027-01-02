@@ -23,7 +23,7 @@ export function InsertedHere({ query, rows }: { query: string; rows: InsertedRow
   return (
     <ul className="space-y-2">
       {rows.map((r) => (
-        <li key={r.id} className="rounded-lg border border-border bg-surface p-2">
+        <li key={r.id} className="rounded-lg border border-line bg-surface p-2">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-fg">{r.label}</p>
