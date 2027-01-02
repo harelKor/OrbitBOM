@@ -6,8 +6,9 @@ import type { BodyDetails } from "@/lib/drawing/brep";
 // (extension/ui.js and onshape.js, which keep the same names in plain JavaScript). They talk over a private channel the
 // extension hands over, never through Onshape's page. Adding a word: keep the old ones working, as members' extensions
 // update later than the site. `bridge` in its hello says what a copy can do: 1 (2027-01-01) has no draw, call, picture,
-// select, look, copies, region, keys, wide or close, and gives the window's pages no channel; 2 (the same day) has no pop.
-export const BRIDGE = 3;
+// select, look, copies, region, keys, wide or close, and gives the window's pages no channel; 2 (the same day) has no pop,
+// 3 no around.
+export const BRIDGE = 4;
 
 export type Place = { server: string; did: string; wvm: string; wvmid: string; eid: string; kind: "assembly" | "partstudio" | "other"; studios: string[] };
 // Where a part in an assembly comes from: the version (or microversion) of its document that the assembly holds.
@@ -69,5 +70,10 @@ export type AskOf = {
   select: { items: Pick[]; add?: boolean };
   look: { to: LookAt };
   copies: { fresh?: boolean }; // the open assembly's parts, where they are now
+  around: Around; // other systems as real geometry round the open Part Studio
 };
-export type AnswerOf = { parts: { partId: string; name: string }[]; body: BodyDetails; call: unknown; picture: PictureOf; region: Region | null; select: number; look: true; copies: CopyAt[] };
+// `eid`: the assembly tab that holds them ("Systems around ..."). `own`: the Part Studio's part in it; `hold`: one of the
+// systems' parts in it, which keeps them there. `strength`: 0 to 1, on this screen only; the rest is the document's.
+export type Around = { do: "read" | "off" } | { do: "start"; eid: string; own: string; hold: { path: string[]; partId: string } } | { do: "on" | "update"; id: string } | { do: "remove"; eid: string } | { do: "strength"; value: number };
+export type Context = { id: string; eid: string; tab: string; on: boolean };
+export type AnswerOf = { parts: { partId: string; name: string }[]; body: BodyDetails; call: unknown; picture: PictureOf; region: Region | null; select: number; look: true; copies: CopyAt[]; around: Context[] | true };

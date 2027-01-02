@@ -31,6 +31,7 @@
   const WRITES = [
     ["POST", "/elements/d/D/w/W/e/E/updatereferences"],
     ["POST", "/partstudios/d/D/w/W"],
+    ["POST", "/assemblies/d/D/w/W"],
     ["POST", "/partstudios/d/D/w/W/e/E/features"],
     ["POST", "/partstudios/d/D/w/W/e/E/features/featureid/F"],
     ["DELETE", "/partstudios/d/D/w/W/e/E/features/featureid/F"],
@@ -472,23 +473,30 @@
     return { dataUrl: shot.toDataURL("image/jpeg", 0.9), w: shot.width, h: shot.height, view };
   }
 
+  // ── Onshape's own code ──
+  // Its page's modules: found by what's written in them, never by their number, which changes with every release.
+  let load = null;
+  const modules = () => {
+    if (!load) window[Object.keys(window).find((k) => k.startsWith("webpackChunk"))].push([[`orbitparts${Date.now()}`], {}, (r) => (load = r)]);
+    return load;
+  };
+  function inModules(written, wanted) {
+    const all = modules();
+    for (const id of Object.keys(all.m)) {
+      if (!written(Function.prototype.toString.call(all.m[id]))) continue;
+      const found = wanted(Object.values(all(id)));
+      if (found) return found;
+    }
+    return null;
+  }
+
   // ── Picking from our side ──
-  // Onshape's own class of a pick, found among its page's modules by what's written in it.
+  // Onshape's own class of a pick.
   let Selection = null;
   function selectionClass() {
-    if (Selection) return Selection;
-    const held = tryOr(() => selections()[0]?.constructor);
-    if (held?.createOccurrenceSelection) return (Selection = held);
-    const chunk = Object.keys(window).find((k) => k.startsWith("webpackChunk"));
-    let load = null;
-    window[chunk].push([[`orbitparts${Date.now()}`], {}, (r) => (load = r)]);
-    for (const id of Object.keys(load.m)) {
-      const text = Function.prototype.toString.call(load.m[id]);
-      if (text.length > 400_000 || !text.includes("suppressInteriorHighlight") || !text.includes("createOccurrenceSelection(")) continue;
-      const found = Object.values(load(id)).find((x) => x?.createOccurrenceSelection);
-      if (found) return (Selection = found);
-    }
-    throw new Error("Onshape changed how picking works.");
+    Selection ??= [tryOr(() => selections()[0]?.constructor)].find((c) => c?.createOccurrenceSelection) ?? inModules((text) => text.length <= 400_000 && text.includes("suppressInteriorHighlight") && text.includes("createOccurrenceSelection("), (all) => all.find((x) => x?.createOccurrenceSelection));
+    if (!Selection) throw new Error("Onshape changed how picking works.");
+    return Selection;
   }
   const bodyType = () => {
     const S = selectionClass();
@@ -555,6 +563,117 @@
     cam.setExtentsByComponent(-wide, wide, -half, half);
   }
 
+  // ── Solid systems ──
+  // Other systems as real geometry round a Part Studio: Onshape's own "edit in context". It needs an assembly tab with
+  // this Part Studio's part and the systems in it ("Systems around ..."). Onshape forgets a context no feature uses, so a
+  // suppressed mate connector names one of the systems' parts: it draws nothing and can't fail. NOTES.md, "Solid systems".
+  const AROUND = "Systems around";
+  const LATE = "Onshape didn't bring the systems in. Try again.";
+  let Docs = null;
+  const openDoc = () => {
+    Docs ??= inModules((text) => text.includes("static getOpenDocumentController("), (all) => all.find((x) => x?.getOpenDocumentController));
+    const now = Docs?.getOpenDocumentController();
+    if (!now) throw new Error("Onshape changed how its tabs work.");
+    return now;
+  };
+  let Messages = null;
+  function message(name, fields) {
+    Messages ??= inModules((text) => text.includes('return"ui.GBTUiAddFeatureCall"'), (all) => new Map(all.flatMap((c) => tryOr(() => (c.prototype.getMessageName ? [[c.prototype.getMessageName(), c]] : []), []))));
+    const Kind = Messages?.get(name);
+    if (!Kind) throw new Error("Onshape changed how it keeps systems around.");
+    return Object.assign(new Kind(), fields);
+  }
+  const contexts = () => tryOr(() => openDoc().activeElementController._activePartStudioDialogController.referenceListController);
+  const until = async (fn, seconds) => {
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 120))) {
+      const x = tryOr(fn);
+      if (x) return x;
+    }
+    throw new Error(LATE);
+  };
+  const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const newId = (first, n) => first + Array.from(crypto.getRandomValues(new Uint32Array(n)), (x) => LETTERS[x % LETTERS.length]).join("");
+  // `part`: one of the systems' parts, by its path in the assembly tab.
+  async function holdContext(eid, { path, partId }) {
+    const list = contexts();
+    const query = message("assembly.GBTMIndividualQueryWithOccurrence", { nodeId: newId("F", 14), path, deterministicIds: [partId] });
+    const origin = message("bsedit.GBTMParameterQueryList", { nodeId: newId("M", 16), parameterId: "originQuery" });
+    const type = message("bsedit.GBTMParameterEnum", { nodeId: newId("M", 16), parameterId: "originType", enumName: "OriginCreationType", value: "ON_ENTITY" });
+    const feature = message("bsedit.GBTMFeature", { nodeId: newId("M", 16), featureId: `${newId("F", 14)}_0`, featureType: "mateConnector", name: AROUND, suppressed: true, parameters: [type, origin] });
+    const entity = message("assembly.GBTIndividualInContextAssemblyEntity", { inContextAssemblyNodeId: list.getActiveContextId(), entityQuery: query, editingQueryListId: origin.nodeId });
+    const add = message("diff.GBTTreeEditInsertion", { newNode: feature });
+    list.partStudioElementModel.locationBeforeNode(add.location, list.partStudioElementModel.getRollbackBarNodeId());
+    const into = message("tree.GBTInsertionLocation", { nodeId: origin.nodeId, childFieldIndex: origin.getClassId() * 4096 }); // its `queries`
+    const said = await list.elementConnection.callAndPromise(
+      message("ui.GBTUiAddFeatureCall", {
+        elementId: eid,
+        editDescription: AROUND,
+        newFeature: message("diff.GBTTreeEditList", { edits: [add, message("diff.GBTTreeEditInsertion", { location: into, newNode: query })] }),
+        rollbackState: 1,
+        useInitialName: true,
+        inContextEntitiesToAdd: message("ui.GBTUiExportInContextEntity", { elementId: eid, inContextEntities: [entity], editingFeatureId: feature.featureId, keepQueryOrder: true }),
+      }),
+    );
+    if (said?.error) throw new Error(`Onshape: ${String(said.error).slice(0, 300)}`);
+    await list.elementConnection.callAndPromise(message("ui.GBTUiCommit", { elementId: eid, featureNodeId: feature.nodeId, editDescription: AROUND }));
+  }
+  const contextsNow = () => (contexts()?.references.getModels() ?? []).filter((m) => m.id).map((m) => ({ id: m.id, eid: m.referenceElementId, tab: m.referenceName ?? "", on: contexts().getActiveContextId() === m.id }));
+  const AROUND_DO = {
+    read: () => contextsNow(),
+    // `eid`: the assembly tab, `own`: this Part Studio's part in it. Onshape can only start it from that tab.
+    start: async (p, { eid, own, hold }) => {
+      try {
+        service("StateService").goToElement(eid);
+        const node = await until(() => place()?.eid === eid && openDoc().activeElementController._activeAssemblyDialogController.assemblyTreeController && openDoc().getActiveAssemblyModel().getAssemblyTreeNodeFromOccurrencePath([own]), 30);
+        openDoc().activeElementController._activeAssemblyDialogController.assemblyTreeController.editInContext(node, undefined);
+        await until(() => place()?.eid === p.eid && contexts()?.getActiveContextReferenceElementId() === eid, 40);
+        await holdContext(p.eid, hold);
+      } catch (e) {
+        if (place()?.did === p.did && place()?.eid === eid) {
+          service("StateService").goToElement(p.eid);
+          await until(() => place()?.eid === p.eid && contexts(), 15).catch(() => {});
+        }
+        throw e;
+      }
+      return until(() => contextsNow().some((c) => c.eid === eid) && contextsNow(), 10);
+    },
+    on: (p, { id }) => {
+      contexts().selectEditInContext(contexts().references.getModelById(id));
+      return true;
+    },
+    off: () => {
+      contexts().selectEditInContext(contexts().references.getModels().find((m) => !m.id));
+      return true;
+    },
+    update: (p, { id }) => {
+      contexts().updateAssemblyReferences(null, [contexts().references.getModelById(id)]);
+      return true;
+    },
+    // Our tab only, by its name; with its context, if it got as far as having one.
+    remove: async (p, { eid }) => {
+      const tab = (await get(`/documents/d/${p.did}/w/${p.wvmid}/elements?elementId=${eid}&withThumbnails=false`)).find((e) => e.id === eid);
+      if (tab && (tab.elementType !== "ASSEMBLY" || !tab.name.startsWith(AROUND))) throw new Error("That tab isn't one of OrbitParts'.");
+      const kept = (contexts()?.references.getModels() ?? []).filter((m) => m.referenceElementId === eid && m.id);
+      if (kept.length) {
+        contexts().deleteAssemblyContexts(kept);
+        await until(() => !contextsNow().some((c) => c.eid === eid), 15);
+      }
+      if (tab) await send("DELETE", `/elements/d/${p.did}/w/${p.wvmid}/e/${eid}`);
+      return true;
+    },
+    // How strongly they're drawn, 0 to 1, on this screen only.
+    strength: (p, { value }) => {
+      const drawnBy = viewer().getIsolatedOccurrenceManager();
+      drawnBy.setContextOpacityMultiplier(value * (drawnBy.isContextTranslucent() ? 100 : drawnBy.getContextSliderConfig().sliderMax));
+      viewer().draw();
+      return true;
+    },
+  };
+  function around(p, { do: what, ...more }) {
+    if (p.kind !== "partstudio" || p.wvm !== "w" || !Object.hasOwn(AROUND_DO, what)) throw new Error("Open a Part Studio for this.");
+    return AROUND_DO[what](p, more);
+  }
+
   // The only things the site may ask Onshape for.
   const ASK = {
     parts: async (p) => (await get(`/parts/${pathOf(p)}`)).filter((x) => x.bodyType === "solid" || x.bodyType === "composite").map((x) => ({ partId: x.partId, name: x.name })),
@@ -566,6 +685,7 @@
     picture: () => picture(),
     select: (p, { items, add }) => select(items, p, add),
     look: (p, { to }) => look(to),
+    around,
     // Every copy in the open assembly where it is now: row-major, metres, as the API gives them.
     copies: async (p, { fresh }) => {
       await readAssembly(p, fresh);

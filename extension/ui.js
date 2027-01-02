@@ -4,7 +4,7 @@
 (() => {
   const TAG = "orbitparts";
   const SITE = new URL(chrome.runtime.getManifest().homepage_url).origin;
-  const BRIDGE = 3; // src/lib/panel/bridge.ts: what this copy can do
+  const BRIDGE = 4; // src/lib/panel/bridge.ts: what this copy can do
   const tell = (type, data, move = []) => window.postMessage({ tag: TAG, from: "ui", type, data }, location.origin, move);
 
   const host = document.createElement("div");

@@ -21,9 +21,9 @@ export type Placed = FileAt & { k: string; partId: string; t: number[]; box: Box
 type Loaded = { items: { shape: string; t: number[]; part: Placed; color: string; opacity: number; triangles: number; faces?: boolean }[]; failed: number };
 
 // What a member chose, per robot, on this computer.
-export type Choice = { on: string[] | null; strength: number; shown: boolean }; // `on` null: all of them
+export type Choice = { on: string[] | null; strength: number; solid: number; shown: boolean }; // `on` null: all of them. `solid`: how strong real ones are drawn
 const KEY = "orbit-neighbours";
-const FIRST: Choice = { on: null, strength: 0.45, shown: false };
+const FIRST: Choice = { on: null, strength: 0.45, solid: 1, shown: false };
 const readChoices = (): Record<string, Choice> => {
   try {
     return (JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Choice>) ?? {};
@@ -33,7 +33,7 @@ const readChoices = (): Record<string, Choice> => {
 };
 export function useChoice(robotId: string | null): [Choice, (c: Partial<Choice>) => void] {
   const [all, setAll] = useState<Record<string, Choice>>(() => (typeof localStorage === "undefined" ? {} : readChoices()));
-  const mine = (robotId && all[robotId]) || FIRST;
+  const mine = { ...FIRST, ...(robotId ? all[robotId] : null) };
   const change = (c: Partial<Choice>) => {
     if (!robotId) return;
     const next = { ...readChoices(), ...all, [robotId]: { ...mine, ...c } };
@@ -137,7 +137,8 @@ function useOwn(b: Bridge, place: Place | null, data: NeighbourData | null, on: 
   return { own: own && own.tab === tab ? own.own : null, error: error && error.tab === tab ? error.text : null };
 }
 
-export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
+// `solid`: Onshape has them in as real geometry now, so nothing is drawn over them.
+export function useNeighbours(b: Bridge, live: Live | null, open: boolean, solid = false) {
   const { place, tell } = b;
   const link = live?.link ?? null;
   const robotId = live?.robot?.id ?? null;
@@ -174,7 +175,7 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
   const parts = useMemo(() => drawn.filter((d) => !d.faces), [drawn]);
   const light = useMemo(() => drawn.reduce((n, d) => n + d.triangles, 0) > MANY, [drawn]);
   useEffect(() => {
-    if (!data?.model || !active) return;
+    if (!data?.model || !active || solid) return;
     const model = data.model;
     for (const s of systems) {
       const word = `${model.builtAt} ${s.id}`;
@@ -216,14 +217,14 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
           setAgain((n) => n + 1); // one turned off and on while it was read
         });
     }
-  }, [data, active, systems, on, by, layer, again, light]);
+  }, [data, active, solid, systems, on, by, layer, again, light]);
 
   // Draw: the ticked systems see-through, this tab's own parts unseen in front of them.
   const eid = place?.eid ?? null;
   const at = frame?.at ?? null;
   const lost = !!frame?.lost;
   useEffect(() => {
-    if (!active || !eid || !frame || lost || !drawn.length) return layer.clear();
+    if (!active || solid || !eid || !frame || lost || !drawn.length) return layer.clear();
     const items: DrawItem[] = drawn.filter((d) => !light || !isSmall(d.part.box)).map((d) => ({ shape: d.shape, t: at ? multiply(at, d.t) : d.t, color: d.color, alpha: choice.strength * d.opacity, behind: choice.strength * d.opacity * 0.15 }));
     for (const p of own?.parts ?? []) items.push({ shape: p.shape, t: p.t, mask: true });
     const mine = own && shapeFrom(own);
@@ -232,9 +233,10 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
       for (const x of ready.current.keys()) if (layer.has(x)) ready.current.delete(x);
     });
     return () => cancelAnimationFrame(id);
-  }, [active, eid, frame, lost, at, drawn, own, choice.strength, layer, light]);
+  }, [active, solid, eid, frame, lost, at, drawn, own, choice.strength, layer, light]);
 
-  const waiting = systems.filter((s) => on.has(s.id) && !by?.has(s.id)).length;
+  const counts = useMemo(() => new Map(systems.map((s) => [s.id, data?.model?.placements.filter((p) => p.g === s.g).length ?? 0])), [systems, data]);
+  const waiting = solid ? 0 : systems.filter((s) => on.has(s.id) && !by?.has(s.id)).length;
   return {
     can,
     choice,
@@ -243,6 +245,8 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
     on,
     own,
     at,
+    placed: !!frame && !frame.lost,
+    counts, // parts in each
     lost,
     drawn: parts, // each part once
     names: data?.names ?? {},

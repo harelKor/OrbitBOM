@@ -20,7 +20,7 @@ Not a copy of FRCShaper. Ranked by what helps in general, not by the time of the
 - **Links** (Tools): every Derive of the open document, its version, what's behind, See changes, Update one or all, Insert from Basepart (through one
   "From Basepart" tab), Take from another system, Send to systems (an Onshape version with a line), who takes from here. Refuses a circle.
 - **Updates**: Update BOM / CAD / Basepart with the changes coloured on Onshape's model (each row's dot is its colour there), what changed first, then new interferences and weight, Commit always in sight; a row goes to its part, Before / After slider, warnings at their place.
-- **Neighbours**: other systems drawn half see-through over the open one, in their own CAD colours (Harel, 2027-01-01), and the nearest distance to a picked part. Nothing goes into the document.
+- **Neighbours**: other systems drawn half see-through over the open one, in their own CAD colours (Harel, 2027-01-01), and the nearest distance to a picked part. Nothing goes into the document. In a Part Studio they can be **Solid** instead (Harel, 2027-01-02): the real parts, to sketch on and measure to, kept in the document (`plan/solid-systems.md`).
 - **Systems** (the whole robot's assembly): which version of each is in, Update, Insert at the origin in one mate group, "Put it in its place".
 - **Names**: the model coloured by section, press parts to number them, Suggest, Apply to both sides.
 - **Comments**: Alt+M on what's picked, with the edge linked and Onshape's own picture; only when Picture or Snip is pressed (Harel, 2027-01-02); pressed, it opens over most of the screen to draw on; fixed in which version. No "For" (Harel, 2027-01-02).
