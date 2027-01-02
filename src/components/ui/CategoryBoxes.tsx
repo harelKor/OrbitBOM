@@ -37,7 +37,8 @@ function Frost({ at, className, children }: { at: "top left" | "top right" | "bo
 // The group boxes over the category boxes (Inventory and COTS share them). The top level shows one
 // box per group; a group swaps the row for its categories, with a route line back up
 // ("All categories / Electrical / Motors"). A category either opens its page (`categoryHref`) or
-// filters in place (`onCategory`). A count turns red when something in the box is short. With
+// filters in place (`onCategory`). Only the "N short" tag is red, never the count: one short item made
+// a whole box's total look like a shortage (Harel, 2027-01-02). With
 // route={false} the page shows that line itself, once, at the top (Inventory).
 export function CategoryBoxes({
   categories,
@@ -101,7 +102,7 @@ export function CategoryBoxes({
           const selected = !!g && (picked ? picked.has(b.id) : b.id === category);
           const select = () => (g ? onCategory?.(picked || !selected ? b.id : null) : onGroup(b.id as CategoryGroupId));
           const number = (
-            <span className={`font-mono tabular-nums ${n.short ? "text-bad" : compact ? "text-subtle" : "text-accent"}`} title={n.short ? `${n.short} short` : undefined}>
+            <span className={`font-mono tabular-nums ${compact ? "text-subtle" : "text-accent"}`}>
               {n.count}
             </span>
           );

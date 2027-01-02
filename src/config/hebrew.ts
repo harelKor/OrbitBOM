@@ -314,6 +314,7 @@ const exact: Record<string, string> = {
   "All tutorials": "כל המדריכים",
   "Tutorial categories": "קטגוריות מדריכים",
   "Browse by topic": "עיון לפי נושא",
+  "For other teams": "לצוותים אחרים",
   "New here? Start with these": "חדשים כאן? התחילו מאלה",
   "Search the tutorials": "חיפוש במדריכים",
   "No tutorial matches “": "אין מדריך שמתאים ל\"",

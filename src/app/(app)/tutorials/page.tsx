@@ -6,16 +6,22 @@ import { TutorialRow } from "@/components/tutorials/parts";
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
 import { requireMember } from "@/lib/auth";
-import { CATEGORIES, PROMO, tutorialHref, tutorialsIn, videoOf } from "@/lib/tutorials";
+import { getMode } from "@/lib/mode";
+import { CATEGORIES, PROMO, tutorialBySlug, tutorialHref, tutorialsIn, videoOf } from "@/lib/tutorials";
+import { FOR_YOU, splitForYou } from "@/lib/tutorials/forYou";
 
 export const metadata = { title: "Tutorials · OrbitParts" };
 
-// The Tutorials home: ask a question, start with the basics, or pick a category. Everything here
+// The Tutorials home: ask a question, start with what your team uses most (Harel, 2027-01-02) or the
+// basics, or pick a category; topics that are all another team's come last. Everything here
 // is from the bundled tutorials (src/content/tutorials), so the page reads nothing.
 export default async function TutorialsPage() {
   await requireMember();
   const film = videoOf(PROMO);
+  const mode = await getMode();
   const start = tutorialsIn("start").slice(0, 4);
+  const forYou = FOR_YOU[mode].flatMap((slug) => tutorialBySlug(slug) ?? []);
+  const topics = CATEGORIES.map((c) => ({ c, ...splitForYou(tutorialsIn(c.id), mode) })).sort((a, b) => Number(!a.yours.length) - Number(!b.yours.length));
 
   return (
     <div className="space-y-8">
@@ -28,6 +34,17 @@ export default async function TutorialsPage() {
       </header>
 
       {film && <PromoVideo id={film.id} />}
+
+      {forYou.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-lg font-semibold text-fg">For you</h2>
+          <div className="grid gap-2 md:grid-cols-2">
+            {forYou.map((t) => (
+              <TutorialRow key={t.slug} t={t} he={TUTORIALS_HE[t.slug]} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {start.length > 0 && (
         <section>
@@ -43,8 +60,8 @@ export default async function TutorialsPage() {
       <section>
         <h2 className="mb-3 text-lg font-semibold text-fg">Browse by topic</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {CATEGORIES.map((c) => {
-            const list = tutorialsIn(c.id);
+          {topics.map(({ c, yours, others }) => {
+            const list = [...yours, ...others];
             return (
               <div key={c.id} className="flex flex-col rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(17,19,24,0.06)]">
                 <FastLink href={`/tutorials/${c.id}`} className="group flex items-start gap-3">
