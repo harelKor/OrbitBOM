@@ -310,7 +310,7 @@ function WorkAction({ work: w }: { work: Work }) {
         </button>
       </>
     ) : (
-      // Several parts still counted: each one's own "+" is in the open batch.
+      // A batch: each part's own "+" is in the open batch.
       <button type="button" className={`btn-primary ${big}`} onClick={made} disabled={busy}>
         All made
       </button>

@@ -95,7 +95,7 @@ Parts in **Post Processing** wait in the dashboard's **Post Process** box, where
     },
     {
       title: "Something's wrong: Reproduction or Secondary Production",
-      body: `If a part came out wrong the Build Team or the CAD Team picks **Reproduction** (make it again) or **Secondary Production** (change it, then make it) from its pill. A window asks **why**; the answer is saved in the part's note, so the shop sees it. **Confirm** stays grey until you write a reason.
+      body: `If a part came out wrong the Build Team or the CAD Team picks **Reproduction** (make it again) or **Secondary Production** (change it, then make it) from its pill. A window asks **why**; the answer is saved in the part's note, so the shop sees it. **Confirm** stays grey until you write a reason. **Take photo** or **Upload** adds a picture of it: a small picture button in the part's cloud opens it. On a batch's own status, one reason goes to every part still being made in it.
 
 For the CAD Team, the same choice on a bought part puts it back on the Order list.`,
       video: "part-status/6",

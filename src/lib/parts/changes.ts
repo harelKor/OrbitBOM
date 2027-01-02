@@ -10,6 +10,7 @@ import type { PRIORITIES } from "@/config/priorities";
 import { COTS_IN_ROUTE, COTS_IN_STOCK, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { DONE_STATUSES, processStatusOf } from "@/config/statuses";
 import { homeOf, type KeptIn } from "./keptIn";
+import { withReason } from "./sentBackNote";
 import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isRemake, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
 
 const ORDERING: string[] = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK);
@@ -58,6 +59,7 @@ export type PartRow = {
   designerName: string | null;
   fabricators: Record<string, string>;
   note: string | null;
+  notePhoto?: string | null;
   estMinutes: number | null;
   actualMinutes: number | null;
   drawingUrl: string | null;
@@ -141,7 +143,7 @@ export function planPartUpdate(
   // What the counts start from; history and the set compare with the saved row.
   const base = counting ? withPickedCounts(saved) : saved;
   const changes = resolveCounterAdds(base, input);
-  const { status: asked, arrivedQty, doneProcess1, addedDone, addedProcesses, appendProcess, process2, fabricators, qa, qaHeld, sendToAssembly, inRobot, allInRobot, ...rest } = changes;
+  const { status: asked, arrivedQty, doneProcess1, addedDone, addedProcesses, appendProcess, process2, fabricators, qa, qaHeld, sendToAssembly, inRobot, allInRobot, reason, ...rest } = changes;
   // Only some of the order came: the rest stays on its way (applyEachPartChanges shelves what came).
   const some = asked === COTS_IN_STOCK && arrivedQty !== undefined && base.orderQty != null && arrivedQty < base.orderQty;
   const status = some ? COTS_IN_ROUTE : asked;
@@ -153,6 +155,9 @@ export function planPartUpdate(
   delete rest.keepLock;
   delete rest.ifUnreleased;
   const next: Partial<PartRow> = { ...rest };
+  if (reason && asked) next.note = withReason(saved.note, asked, reason);
+  // The photo is the note's: cleared with it.
+  else if (rest.note === null && saved.notePhoto) next.notePhoto = null;
   if (base !== saved) Object.assign(next, { doneProcess1: base.doneProcess1, addedProcesses: base.addedProcesses, designState: base.designState });
   const part = { ...base, ...next } as Saved;
   const needed = statusQuantity(part);

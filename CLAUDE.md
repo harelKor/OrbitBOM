@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0163. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0164. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -314,7 +314,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status under its
   name, on the picture's bottom only in Work, and its Priority only while open.
 - Part cards (Harel, 2026-12-27): the status is on the picture's bottom, between − and + (`ThumbStatus`, `count-btn`), the count on the name's line;
-  "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed"; a note's cloud is one line with "…" until pressed (`NoteCloud`).
+  "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a cloud is one line with "…" until pressed (`NoteCloud`), and a part to make again (red, `MakeAgainCloud`) starts with the reason, never the status again (Harel, 2027-01-02; `sentBackNote` in `lib/parts/sentBackNote.ts`).
+  Reproduction / Secondary Production ask why (`StatusNoteDialog`, on a batch's menu too for the Build Team): `reason` joins each part's note on the server, a photo goes in `parts.note_photo` (`notes/photos/` in R2), opened by `PhotoButton` in the cloud through `/api/parts/<id>/note-photo`.
   "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
   A system page has no Ready QA section: those parts come first, each with a QA button (`qa/CardQa.tsx`).
 - Scan 2 (Harel, 2026-12-31: "even if it means redoing everything"; plan/scan-2.md): it measures the part, it doesn't guess from
@@ -602,7 +603,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Commit windows warn of one name at two sizes (`sharedNames`), never block. Push: Ready QA goes to the system's own CAD members first,
   a failed QA to the maker. The font is Jost, Rubik only for Hebrew. The top search clears on another page.
 - Shop quick wins (Harel, 2026-12-30, from `plan/ideas-2026-12-30.md`'s first 12): Shop Fab Work keeps the screen on while the member makes
-  something; "+1 made" is its big button (`oneMore` in `fab/workModel.ts`, one part only); after All made / the last +1, `fab/DoneWindow.tsx`
+  something; "+1 made" is its big button (`oneMore` in `fab/workModel.ts`, a part made on its own, never a batch of several); after All made / the last +1, `fab/DoneWindow.tsx`
   asks where the parts go, their drawer and the offcut in one window (`doneSaves`, `offcutAfter`; Plan and the status menu keep the old
   windows). A sticker's page offers the next step (`lib/stickers/nextStep.ts`, at most 2, only while the shape is still right;
   `stickers/NextSteps.tsx`). Where an item is shows as its drawer's cropped photo (`map/PlacePicture.tsx`, `FindButton`'s `picture`). Scan

@@ -14,7 +14,7 @@ import { OptionList, Popover } from "@/components/bom/Popover";
 import { DIM_BUT_UNDO, StrikeLine, cadFormat, label as exportLabel } from "@/components/bom/PartCard";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
-import { asksWhy, pickableStatuses } from "@/components/shell/mode";
+import { asksWhy, NOTE_STATUSES, pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
@@ -38,6 +38,7 @@ import { collageGrid, placeOf, type Place } from "./collage";
 import { type FabLayout, BATCH_PRIORITIES, priorityColor, rank, DRAG_TYPE, batchStage, FINISHED_COLOR, type Batch, type DragLoad } from "./fabModel";
 import { fabOutdated } from "@/components/versions/FabChanged";
 import { printStickers, stickerIds } from "@/components/stickers/StickerHost";
+import { StatusNoteDialog } from "@/components/bom/fields";
 import { isSecondary, isSentBack } from "./SecondaryNotes";
 import { ASK_LABEL, BatchStockLines, type StockAsk } from "./BatchStockWindow";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
@@ -121,10 +122,11 @@ export function BatchCard({
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
   const worksFactory = useWorksFactory();
-  // Setting one status for the whole batch: Reproduction and Secondary Production need a reason
-  // per part, so both teams set those on each card; the Build Team picks from its own others.
+  // One status for the whole batch. Reproduction and Secondary Production ask the Build Team why once, and
+  // the reason joins each part's note (Harel, 2027-01-02); CAD sets them on each part.
   const { mode } = useMode();
-  const pickable = pickableStatuses(mode)?.filter((s) => !asksWhy(mode, s));
+  const pickable = pickableStatuses(mode);
+  const [asking, setAsking] = useState<string | null>(null);
   const section = useContext(OpenBatchContext);
   const [ownOpen, setOwnOpen] = useState(false);
   const open = section ? section.id === batch.id : ownOpen;
@@ -197,6 +199,8 @@ export function BatchCard({
   // Released P2+ / In Process 2+ are each part's own numbered status: not set for a whole batch.
   const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Batched" : statusLabel(s.name, batch.machine), color: s.color }));
   const thumbs = members.slice(0, 9);
+  // Parts to make again, in red on the picture: not when the batch's own status already says it (Harel, 2027-01-02).
+  const again = members.some(isSentBack) && !(shared && NOTE_STATUSES.includes(shared));
   // A part changed since it was released, or since the factory was sent its file.
   const changed = members.some(fabOutdated) || !!batch.sent?.lines.some((l) => l.changed);
   const came = batch.sent?.at ? cameOf(batch.sent) : null;
@@ -422,6 +426,7 @@ export function BatchCard({
       onPick={(v) => save(statusTargets, { status: v as StatusName })}
     />
   ) : (
+    <>
     <Popover locked={!edit || mode === "cad"} trigger={<StatusPill status={shared ?? "Mixed"} label={shared ? label(shared) : undefined} size={list ? "sm" : "md"} />}>
       {(close) => (
         <OptionList
@@ -430,12 +435,25 @@ export function BatchCard({
           placeholder="Set status for all…"
           onPick={(v) => {
             // Each part at its own process: a CNC batch's Released keeps the laser's count (audit 2026-11-25, FAB-2).
-            if (v) save(statusTargets, { status: v as StatusName, atProcess: true });
+            if (v && asksWhy(mode, v)) setAsking(v);
+            else if (v) save(statusTargets, { status: v as StatusName, atProcess: true });
             close();
           }}
         />
       )}
     </Popover>
+    {asking && (
+      <StatusNoteDialog
+        name={members.length === 1 ? partTitle(members[0]) : [material, machineName].filter(Boolean).join(" · ")}
+        status={asking}
+        onClose={() => setAsking(null)}
+        onConfirm={(why) => {
+          save(statusTargets, { status: asking as StatusName, ...why });
+          setAsking(null);
+        }}
+      />
+    )}
+    </>
   );
   // Only while the batch is open (Harel, 2026-12-27). A cart has none.
   const prioritySelect = work || !open || cart ? null : (
@@ -850,7 +868,7 @@ export function BatchCard({
           </div>
           {/* On the picture's bottom only in Work (Harel, 2026-12-27); never dimmed, so a batch sent on can be called back. */}
           {work && (
-            <span data-undo="" className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-4rem)] min-w-0" onClick={stop}>
+            <span data-undo="" className="absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-4rem)] min-w-0 [&_*]:min-w-0" onClick={stop}>
               {statusMenu}
             </span>
           )}
@@ -870,14 +888,14 @@ export function BatchCard({
           {(changed || members.some(isSentBack)) && (
             <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1.5 bg-red-600 shadow-[0_0_8px_1px_rgba(220,38,38,0.5)] sm:hidden" />
           )}
-          {(changed || members.some(isSentBack)) && (
+          {(changed || again) && (
             <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work || build ? "bottom-12" : came ? "bottom-9" : "bottom-2"}`}>
               {changed && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
                 </span>
               )}
-              {members.some(isSentBack) && (
+              {again && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase" title="QA sent back a part in this batch: open the batch for its notes">
                   {members.some(isSecondary) ? "Secondary production" : "QA failed"}
                 </span>

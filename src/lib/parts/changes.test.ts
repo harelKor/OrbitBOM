@@ -64,6 +64,15 @@ describe("planPartUpdate", () => {
     ]);
   });
 
+  it("joins the reason a part is sent back to its note, and drops the photo with the note", () => {
+    const photo = "notes/photos/00000000-0000-4000-8000-000000000000.jpg";
+    const sent = planPartUpdate({ ...part, note: "Deburr" }, { status: "Secondary Production", reason: "bore too small", notePhoto: photo }, "ui").set;
+    expect(sent).toMatchObject({ designState: "Secondary Production", note: "Deburr\n\nSecondary Production: bore too small", notePhoto: photo });
+    expect("reason" in sent).toBe(false);
+    expect(planPartUpdate({ ...part, note: "x", notePhoto: photo }, { note: null }, "ui").set).toEqual({ note: null, notePhoto: null });
+    expect(partChangesSchema.safeParse({ notePhoto: "parts/other.jpg" }).success).toBe(false);
+  });
+
   it("doesn't mark overrides for sync writes", () => {
     expect(planPartUpdate(part, { material: "2mm 6061-T6" }, "sync").set).toEqual({
       material: "2mm 6061-T6",

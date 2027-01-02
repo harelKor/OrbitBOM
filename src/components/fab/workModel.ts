@@ -7,6 +7,7 @@ import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts
 import { makingStock } from "@/lib/fab/gather";
 import { askedOf, stockQuestion, type Asked } from "@/lib/fab/stockPlan";
 import type { PartChanges } from "@/lib/parts/changes";
+import { newestReason } from "@/lib/parts/sentBackNote";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
 import { POST_PROCESSING, atProcess, isPostProcessing, materialKeyOf, type Batch } from "./fabModel";
 
@@ -118,14 +119,13 @@ export function piecesMade(w: Work): { made: number; of: number } {
   return { made, of };
 }
 
-const SENT_BACK_NOTE = /^(Reproduction|Secondary Production): /;
 // The part QA sent back and why, in one line, for its batch's closed card. Null when none was.
 export function sentBackLine(members: CardPart[]): string | null {
   const back = members.filter((p) => p.qaFail || isSentBackStatus(p));
   if (!back.length) return null;
   const [p] = back;
   // Sent back from the status menu, the reason is the newest such line of the note: "Reproduction: too small".
-  const why = p.qaFail?.note || p.qaFail?.failed[0]?.text || p.note?.split("\n").findLast((l) => SENT_BACK_NOTE.test(l))?.replace(SENT_BACK_NOTE, "");
+  const why = p.qaFail?.note || p.qaFail?.failed[0]?.text || newestReason(p.note);
   return `${partTitle(p)}${back.length > 1 ? ` +${back.length - 1}` : ""}${why ? `: ${why.split("\n")[0]}` : ""}`;
 }
 
@@ -202,9 +202,11 @@ export function allMade(w: Work): { ids: string[]; changes: PartChanges }[] {
   );
 }
 
-// "+1 made", the big button of a card being made: the card's own "+" (fabCounts' addOne) on the one part
-// still counted at its machine. Null when several are: each part's own "+" is in the open batch.
+// "+1 made", the big button of a card being made: the card's own "+" (fabCounts' addOne) on a part
+// made on its own ("I'm on it" gives it a batch of one). Never on a batch of several, even with one part
+// left to count (Harel, 2027-01-02): each part's own "+" is in the open batch.
 export function oneMore(w: Work): { part: CardPart; changes: PartChanges } | null {
+  if (w.members.length > 1) return null;
   const counting = w.parts.flatMap((p) => {
     const { addOne } = fabCounts(p);
     return isPostProcessing(p) || heldForQa(p) || !addOne ? [] : [{ part: p, changes: addOne }];

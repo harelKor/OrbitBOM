@@ -43,7 +43,7 @@ export async function uploadPhoto(file: File, startUpload: StartUpload = startPh
 
 // The camera and file pickers behind "Take photo" and "Upload": `inputs` must stay mounted (put
 // them outside any menu that closes), `take()` and `upload()` open them.
-export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) => void, startUpload?: StartUpload) {
+export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) => void, startUpload?: StartUpload, onBusy?: (busy: boolean) => void) {
   const camera = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -51,9 +51,11 @@ export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) =>
   const take = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     const r = await uploadPhoto(f, startUpload);
     setBusy(false);
+    onBusy?.(false);
     if ("error" in r) setError(r.error);
     else onPhoto(r);
   };
@@ -81,8 +83,8 @@ export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) =>
 
 // "Take photo" opens the phone's camera straight away; "Upload" picks a file (or a photo from
 // the phone's gallery). On a computer both pick a file.
-export function PhotoButtons({ onPhoto, compact = false, startUpload }: { onPhoto: (p: { key: string; preview: string }) => void; compact?: boolean; startUpload?: StartUpload }) {
-  const { inputs, busy, error, takePhoto, upload } = usePhotoPicker(onPhoto, startUpload);
+export function PhotoButtons({ onPhoto, compact = false, startUpload, onBusy }: { onPhoto: (p: { key: string; preview: string }) => void; compact?: boolean; startUpload?: StartUpload; onBusy?: (busy: boolean) => void }) {
+  const { inputs, busy, error, takePhoto, upload } = usePhotoPicker(onPhoto, startUpload, onBusy);
   const btn = compact ? "btn min-h-9 px-2.5 text-xs" : "btn min-h-11";
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -94,6 +96,27 @@ export function PhotoButtons({ onPhoto, compact = false, startUpload }: { onPhot
         <Icon name="download" className="h-4 w-4 rotate-180" /> Upload
       </button>
       {error && <span className="text-xs text-bad">{error}</span>}
+    </div>
+  );
+}
+
+// One photo with a note (a failed QA, a part sent back): the two buttons, then the picture with a ✕.
+// `onBusy`: it's uploading, so the window's Confirm waits for it.
+export type TakenPhoto = { key: string; preview: string };
+export function NotePhotoPick({ photo, onPhoto, startUpload, onBusy }: { photo: TakenPhoto | null; onPhoto: (p: TakenPhoto | null) => void; startUpload: StartUpload; onBusy: (busy: boolean) => void }) {
+  if (!photo) return <PhotoButtons startUpload={startUpload} onPhoto={onPhoto} onBusy={onBusy} />;
+  return (
+    <div className="relative w-fit">
+      {/* eslint-disable-next-line @next/next/no-img-element -- the phone's own picture */}
+      <img src={photo.preview} alt="" className="h-24 w-24 rounded-lg object-cover" />
+      <button
+        type="button"
+        aria-label="Remove photo"
+        onClick={() => onPhoto(null)}
+        className="press absolute -top-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-surface text-fg shadow-md active:scale-[0.98]"
+      >
+        ✕
+      </button>
     </div>
   );
 }

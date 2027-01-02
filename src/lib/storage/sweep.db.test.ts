@@ -23,6 +23,8 @@ else
     const [season] = await db.insert(schema.robots).values({ name: `Sweep test ${randomUUID()}`, year: 2027, kind: "prototypes" }).returning();
     const [proto] = await db.insert(schema.systems).values({ robotId: season.id, name: "Claw" }).returning();
     await db.insert(schema.prototypeTests).values([{ systemId: proto.id, question: "Does it hold?", photoKey: testPic }, { systemId: proto.id, question: "And now?" }]);
+    const notePic = key("notes/photos");
+    await db.insert(schema.parts).values({ systemId: proto.id, displayName: "Sweep test", note: "Reproduction: bent", notePhoto: notePic });
     afterAll(async () => {
       await db.delete(schema.robots).where(eq(schema.robots.id, season.id));
       await db.delete(schema.inventoryLocations).where(eq(schema.inventoryLocations.id, zone.id));
@@ -30,7 +32,7 @@ else
     });
 
     it("keeps what a row or Recently deleted holds, and only that", async () => {
-      expect((await heldKeys([zonePic, trashedRow, trashedFile, testPic, loose])).sort()).toEqual([zonePic, trashedRow, trashedFile, testPic].sort());
+      expect((await heldKeys([zonePic, trashedRow, trashedFile, testPic, notePic, loose])).sort()).toEqual([zonePic, trashedRow, trashedFile, testPic, notePic].sort());
     });
 
     it("a prototype's test photos go with it", async () => {

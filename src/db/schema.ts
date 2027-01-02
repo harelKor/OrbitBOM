@@ -483,6 +483,9 @@ export const parts = pgTable(
     designerName: text("designer_name"),
     fabricators: jsonb("fabricators").$type<Record<string, string>>().notNull().default({}),
     note: text("note"),
+    // A photo sent with why it went to Reproduction or Secondary Production (Harel, 2027-01-02): R2 key
+    // notes/photos/<uuid>.jpg. Goes with the note.
+    notePhoto: text("note_photo"),
     estMinutes: integer("est_minutes"),
     actualMinutes: integer("actual_minutes"),
 

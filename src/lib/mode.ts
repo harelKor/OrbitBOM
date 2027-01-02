@@ -68,6 +68,7 @@ export async function statusChangeDenied(partIds: string[], changes: StatusChang
 type StatusChange = {
   status?: string;
   note?: string | null;
+  reason?: string;
   inventoryItemId?: string | null;
   classification?: string;
   material?: string | null;
@@ -141,7 +142,7 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
   );
   if (!kinds.size) kinds.set("", { cots: false, factory: false, print: false, passed: false });
   for (const kind of kinds.values()) {
-    const denied = statusDenied(m, changes.status, { ...kind, note: changes.note, reset: isSpecReset(changes) });
+    const denied = statusDenied(m, changes.status, { ...kind, note: changes.reason ?? changes.note, reset: isSpecReset(changes) });
     if (denied) return denied;
   }
   return null;

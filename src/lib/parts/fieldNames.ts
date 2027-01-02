@@ -21,6 +21,7 @@ const FIELD_NAMES: Record<string, string> = {
   partNumber: "Part number",
   quantity: "Quantity",
   note: "Note",
+  notePhoto: "Note",
   fabricators: "Fabricators",
   drawingUrl: "Drawing",
   inventoryItemId: "Inventory",

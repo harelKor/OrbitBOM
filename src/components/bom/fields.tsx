@@ -33,7 +33,9 @@ import {
   TYPE_OPTIONS,
   machineOptions,
 } from "./options";
+import { startNotePhoto } from "@/app/(app)/parts-actions";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
+import { NotePhotoPick, type TakenPhoto } from "@/components/inventory/photo";
 import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
 import { formatCode, nextLetter, parseCode, swapCode } from "@/lib/naming/code";
 import { asksWhy, NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
@@ -459,13 +461,11 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
       )}
       {asking && !asksQa && (
         <StatusNoteDialog
-          part={part}
+          name={partTitle(part)}
           status={asking}
           onClose={() => setAsking(null)}
-          onConfirm={(reason) => {
-            const line = `${asking}: ${reason}`;
-            const note = (part.note?.trim() ? `${part.note.trim()}\n\n${line}` : line).slice(-2000);
-            save({ status: asking, note });
+          onConfirm={(why) => {
+            save({ status: asking, ...why });
             setAsking(null);
           }}
         />
@@ -500,16 +500,20 @@ function ConfirmReleaseDialog({ part, onClose, onConfirm }: { part: CardPart; on
   );
 }
 
-// Why a part needs Reproduction or Secondary Production: Confirm stays off until there is a reason.
-export function StatusNoteDialog({ part, status, onClose, onConfirm }: { part: CardPart; status: string; onClose: () => void; onConfirm: (reason: string) => void }) {
+// Why a part (or every part of a batch) needs Reproduction or Secondary Production: Confirm stays off until
+// there is a reason. A photo of it may go along, opened from the part's cloud (Harel, 2027-01-02).
+export type SentBackWhy = { reason: string; notePhoto: string | null };
+export function StatusNoteDialog({ name, status, onClose, onConfirm }: { name: string; status: string; onClose: () => void; onConfirm: (why: SentBackWhy) => void }) {
   const [text, setText] = useState("");
+  const [photo, setPhoto] = useState<TakenPhoto | null>(null);
+  const [sending, setSending] = useState(false);
   return (
-    <Dialog open onClose={onClose} title={`${status}: ${partTitle(part)}`}>
+    <Dialog open onClose={onClose} title={`${status}: ${name}`}>
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim()) onConfirm(text.trim());
+          if (text.trim() && !sending) onConfirm({ reason: text.trim(), notePhoto: photo?.key ?? null });
         }}
       >
         <p className="text-sm text-muted">Why does this part need {status}? It is saved in the part&apos;s note.</p>
@@ -523,11 +527,12 @@ export function StatusNoteDialog({ part, status, onClose, onConfirm }: { part: C
           className="input"
           aria-label={`Why it needs ${status}`}
         />
+        <NotePhotoPick photo={photo} onPhoto={setPhoto} startUpload={startNotePhoto} onBusy={setSending} />
         <div className="flex justify-end gap-2">
           <button type="button" className="btn active:scale-[0.98]" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn-primary active:scale-[0.98]" disabled={text.trim().length === 0}>
+          <button className="btn-primary active:scale-[0.98]" disabled={sending || text.trim().length === 0}>
             Confirm
           </button>
         </div>
