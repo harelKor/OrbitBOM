@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Neighbour, NeighbourData } from "@/lib/data/neighbours";
 import type { DrawItem, DrawShape, Place } from "@/lib/panel/bridge";
 import type { Live } from "@/lib/panel/live";
+import { byPaint } from "@/lib/model/mesh";
 import { boxOf, frameOf, multiply, type Box } from "@/lib/panel/near";
 import { drawingOf, Layer, type FileAt } from "../overlay";
 import { ownParts, shapeFrom, type OwnParts } from "../ownParts";
@@ -16,7 +17,8 @@ const PLAIN = "#9aa1ad"; // viewer/paint.ts, which would bring three.js along
 const hex = (c: number[]) => `#${c.map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("")}`;
 export type System = Neighbour & { id: string };
 export type Placed = FileAt & { k: string; partId: string; t: number[]; box: Box; system: System }; // in the robot's frame
-type Loaded = { items: { shape: string; t: number[]; part: Placed; color: string; opacity: number; triangles: number }[]; failed: number };
+// `faces`: a part's faces painted another colour, drawn as a shape of their own beside the rest of it.
+type Loaded = { items: { shape: string; t: number[]; part: Placed; color: string; opacity: number; triangles: number; faces?: boolean }[]; failed: number };
 
 // What a member chose, per robot, on this computer.
 export type Choice = { on: string[] | null; strength: number; shown: boolean }; // `on` null: all of them
@@ -169,6 +171,7 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
   const by = loaded.of === data ? loaded.by : null;
   const [again, setAgain] = useState(0);
   const drawn = useMemo(() => systems.flatMap((s) => (on.has(s.id) ? (by?.get(s.id)?.items ?? []) : [])), [systems, on, by]);
+  const parts = useMemo(() => drawn.filter((d) => !d.faces), [drawn]);
   const light = useMemo(() => drawn.reduce((n, d) => n + d.triangles, 0) > MANY, [drawn]);
   useEffect(() => {
     if (!data?.model || !active) return;
@@ -181,13 +184,28 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
       if (!on.has(s.id) || there || reading.current.has(word)) continue;
       reading.current.add(word);
       void drawingOf({ ...model, placements: model.placements.filter((p) => p.g === s.g) }, () => ({ mask: true }))
-        .then(({ shapes, looks, failed }) => {
-          const shape = new Map(shapes.map((x) => [x.id, x]));
+        .then(({ shapes: whole, looks, paints, failed }) => {
+          const shape = new Map(whole.map((x) => [x.id, x]));
+          const painted = new Map<string, { shape: string; color: string; triangles: number }[]>();
+          const shapes = whole.flatMap((x) => {
+            const cut = paints.has(x.id) ? byPaint({ positions: x.positions, indices: x.index, paint: paints.get(x.id) }) : null;
+            if (!cut) return [x];
+            const faces = cut.painted.map((f, i): DrawShape => ({ id: `${x.id}~${i}`, positions: f.positions, index: f.indices }));
+            painted.set(x.id, faces.map((f, i) => ({ shape: f.id, color: hex(cut.painted[i].color), triangles: f.index.length / 3 })));
+            return [{ ...x, index: cut.own }, ...faces];
+          });
+          for (const x of shapes) if (!shape.has(x.id) || painted.has(x.id)) shape.set(x.id, x);
           const items: Loaded["items"] = model.placements.flatMap((p) => {
             const partId = p.k.slice(p.k.lastIndexOf(":") + 1);
             const id = `${model.keys[p.s]}#${partId}`;
             const mesh = p.g === s.g ? shape.get(id) : undefined;
-            return mesh ? [{ shape: id, t: p.t, part: { url: model.studios[p.s]!, key: model.keys[p.s], k: p.k, partId, t: p.t, box: boxOf(mesh.positions, p.t), system: s }, color: looks.has(id) ? hex(looks.get(id)!.color) : PLAIN, opacity: looks.get(id)?.opacity ?? 1, triangles: mesh.index.length / 3 }] : [];
+            if (!mesh) return [];
+            const part: Placed = { url: model.studios[p.s]!, key: model.keys[p.s], k: p.k, partId, t: p.t, box: boxOf(mesh.positions, p.t), system: s };
+            const opacity = looks.get(id)?.opacity ?? 1;
+            return [
+              { shape: id, t: p.t, part, color: looks.has(id) ? hex(looks.get(id)!.color) : PLAIN, opacity, triangles: mesh.index.length / 3 },
+              ...(painted.get(id) ?? []).map((f) => ({ ...f, t: p.t, part, opacity, faces: true })),
+            ];
           });
           for (const x of shapes) ready.current.set(x.id, x);
           const one: Loaded = { items, failed };
@@ -226,7 +244,7 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
     own,
     at,
     lost,
-    drawn,
+    drawn: parts, // each part once
     names: data?.names ?? {},
     // What's going on, in the order it happens.
     state: !active ? null : (error ?? ownError) ? { bad: true, text: (error ?? ownError)! } : !data ? { bad: false, text: "Reading the robot's systems…" } : !frame ? { bad: false, text: "Finding this tab's place in the robot…" } : waiting ? { bad: false, text: `Loading ${waiting === 1 ? "1 system" : `${waiting} systems`}…` } : null,

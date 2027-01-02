@@ -642,6 +642,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (push kind `comments`), `fixed_in` = the CAD version (`lib/reviews/fixedIn.ts`, "V12 +" = after V12).
   **A newer version of a Derive gives its parts new ids.** Whatever compares two 3D states pairs them through `lib/versions/sameParts.ts` (same tab, a name only one
   part has); a CAD commit moves comments and interferences marked fine to the new ids (`rekeyComments`, `check/rekeyIgnored.ts`), the strip reads `followOpen`.
+- Painted faces (Harel, 2027-01-02): a part is one colour plus `paint`, its faces painted another (`Mesh.paint`, a trailer in the file older code skips;
+  `model/mesh.ts`). Never put it in `meshRev`: drawings and fab locks would go out of date. The viewer draws it through `looks.painted` and a `wash` per copy
+  (`viewer/paint.ts`); over Onshape a part is a shape per colour (`byPaint`). Files kept before are read once more by keep-alive (`model/repaint.ts`).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)

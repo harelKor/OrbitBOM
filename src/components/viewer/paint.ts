@@ -4,6 +4,7 @@
 // The view cube's Edges box turns the dark face borders on or off, and curved parts get Onshape's
 // silhouette outline (the Quality slider can turn those off, quality.ts).
 import * as THREE from "three";
+import type { Paint as PaintRun } from "@/lib/model/mesh";
 import type { QualityTools } from "./quality";
 import type { Stage } from "./stage";
 import type { PartMesh, ViewerMode } from "./types";
@@ -47,14 +48,19 @@ export const hasStatus = (color: string | undefined) => !!color && !new THREE.Co
 // yet (Not Started, or not on the BOM).
 // Parts with a status are also a little brighter and Not Started ones a little dimmer, so the
 // work under way stands out (Harel, 2026-11-13).
-function tinted(onshape: THREE.Color, status: string | undefined): THREE.Color {
+function tint(status: string | undefined): Wash {
   const c = status ? new THREE.Color(status) : null;
-  if (!c || c.equals(NOT_STARTED)) return onshape.clone().multiplyScalar(DIM);
-  return onshape.clone().lerp(c, TINT).lerp(WHITE, BRIGHTEN);
+  if (!c || c.equals(NOT_STARTED)) return { keep: DIM, add: NONE };
+  return { keep: (1 - TINT) * (1 - BRIGHTEN), add: c.multiplyScalar(TINT * (1 - BRIGHTEN)).add(WHITE.clone().multiplyScalar(BRIGHTEN)) };
 }
 // The parts already built: their own colours, greyer, so the new ones stand out and the bench stays calm.
-const building = (onshape: THREE.Color, color: string | undefined, plain: boolean) => (plain ? onshape : color ? new THREE.Color(color) : onshape.clone().lerp(BUILT, 0.4));
+const building = (color: string | undefined, plain: boolean): Wash => (plain ? AS_IS : color ? { keep: 0, add: new THREE.Color(color) } : { keep: 0.6, add: BUILT.clone().multiplyScalar(0.4) });
 const BUILT = new THREE.Color("#a8b0be");
+// What a mode makes of a CAD colour: some of it kept, and a colour added. The same for the part and its painted faces.
+type Wash = { keep: number; add: THREE.Color };
+const NONE = new THREE.Color(0, 0, 0);
+const AS_IS: Wash = { keep: 1, add: NONE };
+const washed = (onshape: THREE.Color, w: Wash) => onshape.clone().multiplyScalar(w.keep).add(w.add);
 const DIM = 0.75;
 const BRIGHTEN = 0.12;
 const WHITE = new THREE.Color(1, 1, 1);
@@ -136,6 +142,7 @@ export type Looks = {
   focus: THREE.MeshStandardMaterial; // the Naming panel's pressed part or section (picking.ts createSelection)
   focusBehind: THREE.MeshBasicMaterial; // the same, faint through the parts in front of it
   seeThrough: (opacity: number) => THREE.MeshStandardMaterial; // Onshape's see-through appearances
+  painted: THREE.MeshStandardMaterial; // `cad` for a part with faces painted another colour
   dispose: () => void;
 };
 
@@ -144,6 +151,14 @@ export function createLooks(): Looks {
   const offset = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
   const material = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05, ...offset });
   const cad = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2, ...offset });
+  // Its painted faces take their own colour (`paint`, its fourth number 1 on them) with the copy's wash.
+  const painted = cad.clone();
+  painted.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 paint;\nattribute vec4 wash;")
+      .replace("#include <color_vertex>", "#include <color_vertex>\nif (paint.a > 0.5) vColor.rgb = paint.rgb * wash.a + wash.rgb;");
+  };
+  painted.customProgramCacheKey = () => "orbit-painted";
   const edgeLook = edgeMaterial();
   const outlineLook = outlineMaterial();
   const ghost = new THREE.MeshStandardMaterial({ roughness: 0.6, transparent: true, opacity: 0.14, depthWrite: false });
@@ -170,9 +185,11 @@ export function createLooks(): Looks {
     focus,
     focusBehind,
     seeThrough,
+    painted,
     dispose: () => {
       material.dispose();
       cad.dispose();
+      painted.dispose();
       edgeLook.dispose();
       outlineLook.dispose();
       clear.forEach((m) => m.dispose());
@@ -182,6 +199,27 @@ export function createLooks(): Looks {
       focusBehind.dispose();
     },
   };
+}
+
+// A part's painted faces for the viewer: each vertex's colour, and 1 on the painted ones.
+export function paintAttribute(vertices: number, paint: readonly PaintRun[]): THREE.BufferAttribute {
+  const a = new Float32Array(vertices * 4);
+  for (const { from, count, color } of paint) {
+    const c = srgb(color);
+    for (let v = from; v < from + count; v++) a.set([c.r, c.g, c.b, 1], v * 4);
+  }
+  return new THREE.BufferAttribute(a, 4);
+}
+// The same shape (buffers, BVH, topology once it's read) with its paint and a wash per copy.
+export function paintedGeometry(shape: THREE.BufferGeometry, paint: THREE.BufferAttribute, copies: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const name of ["position", "normal"]) g.setAttribute(name, shape.getAttribute(name));
+  g.setIndex(shape.getIndex());
+  g.setAttribute("paint", paint);
+  g.setAttribute("wash", new THREE.InstancedBufferAttribute(new Float32Array(copies * 4).fill(1).map((_, i) => (i % 4 === 3 ? 1 : 0)), 4));
+  g.boundsTree = shape.boundsTree;
+  g.userData = shape.userData;
+  return g;
 }
 
 // Recolours the parts and frames the located one; true when it is in the model.
@@ -201,7 +239,7 @@ export type Painter = {
 
 export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit: (box: THREE.Box3, minRadius?: number) => void): Painter {
   const { world, root, studio, render, renderer } = stage;
-  const { material, cad, edgeLook, outlineLook, ghost, glow, seeThrough } = looks;
+  const { material, cad, painted, edgeLook, outlineLook, ghost, glow, seeThrough } = looks;
   const highlights = new THREE.Group();
   root.add(highlights);
   let edgesOn = true;
@@ -279,12 +317,12 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
     // The robot's size from its parts only: the scene root also holds helpers like the hidden
     // section arrows (drawn at screen size, ~130 units across), which made Locate frame a speck.
     const robot = new THREE.Box3();
-    for (const { mesh, keys, look, sketch, g } of meshes) {
+    for (const { mesh, keys, look, paint: hasPaint, sketch, g } of meshes) {
       if (sketch) continue; // Geometry sketches keep their own lines (sketches.ts)
       if (locateKey) robot.expandByObject(mesh);
       extras(mesh);
       const own = cadLike && look;
-      const base = locateKey ? ghost : own && look.opacity < 1 ? seeThrough(look.opacity) : cadLike ? cad : material;
+      const base = locateKey ? ghost : own && look.opacity < 1 ? seeThrough(look.opacity) : cadLike ? (hasPaint ? painted : cad) : material;
       const faded = fades.get(g);
       // The Status view: one material per mesh, so a part drawn in several copies is clearer when
       // any of them has a status.
@@ -294,8 +332,11 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
       const borders = mesh.children[0];
       if (borders) borders.visible = !faded || faded.opacity >= 0.5;
       const onshape = own ? srgb(look.color) : plain;
+      const wash = hasPaint ? mesh.geometry.getAttribute("wash") : null;
       keys.forEach((k, i) => {
-        mesh.setColorAt(i, locateKey ? plain : mode === "status" ? new THREE.Color(colors.get(k) ?? UNKNOWN) : mode === "tint" ? tinted(onshape, colors.get(k)) : mode === "build" ? building(onshape, colors.get(k), unlit.has(k)) : onshape);
+        const w = mode === "tint" ? tint(colors.get(k)) : mode === "build" ? building(colors.get(k), unlit.has(k)) : AS_IS;
+        mesh.setColorAt(i, locateKey ? plain : mode === "status" ? new THREE.Color(colors.get(k) ?? UNKNOWN) : washed(onshape, w));
+        wash?.setXYZW(i, w.add.r, w.add.g, w.add.b, w.keep);
         if (k !== locateKey) return;
         // The located part, drawn solid on top of its see-through instance.
         const lit = new THREE.Mesh(mesh.geometry, glow);
@@ -306,6 +347,7 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
         box.union(piece.copy(mesh.geometry.boundingBox!).applyMatrix4(lit.matrix.clone().premultiply(root.matrixWorld)));
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (wash) wash.needsUpdate = true;
     }
     const found = highlights.children.length > 0;
     // Close on the part, with enough of the robot around it to see where it sits.

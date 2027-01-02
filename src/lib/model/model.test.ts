@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { flattenAssembly, partKey, sharedNames, type Placement } from "./assembly";
-import { decodeMeshes, encodeMeshes, meshesFromTessellation } from "./mesh";
+import { meshRev } from "./meshRev";
+import { byPaint, decodeMeshes, encodeMeshes, meshesFromTessellation, takePaint } from "./mesh";
 
 const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const moved = [1, 0, 0, 0.1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -98,4 +99,28 @@ it("reads Onshape's Base64 face colours and falls back to the Part Studio's appe
 it("finds a part used at two lengths under one name, not one whose names tell them apart", () => {
   const at = (partId: string, name: string, configuration?: string) => ({ studio: { did: "d", eid: "e", ...(configuration ? { configuration } : {}) }, partId, name, transform: [], path: [] }) as Placement;
   expect(sharedNames([at("A", "Hex shaft", "L=300"), at("A", "Hex shaft", "L=520"), at("B", "Screw 10mm", "L=10"), at("B", "Screw 20mm", "L=20"), at("C", "Plate"), at("C", "Plate")])).toEqual(["Hex shaft"]);
+});
+
+it("keeps faces painted another colour, and a kept file learns them without its shape changing", async () => {
+  const tri = (z: number) => [{ vertices: [[0, 0, z], [1, 0, z], [0, 1, z]] }];
+  const DARK = { color: "Pjk5", opacity: 255 }; // 62, 57, 57: three bytes, as Onshape sends them
+  const roller = { id: "R", appearance: { color: "zL/p", opacity: 255 }, faces: [{ facets: tri(0) }, { facets: tri(1), appearance: DARK }, { facets: tri(2), appearance: DARK }, { facets: tri(3), appearance: { color: "zL/p" } }] };
+  const [m] = meshesFromTessellation([roller]);
+  expect(m.appearance?.color.map((x) => Math.round(x * 255))).toEqual([204, 191, 233]);
+  expect(m.paint).toEqual([{ from: 3, count: 6, color: [62 / 255, 57 / 255, 57 / 255] }]);
+  const [plain] = meshesFromTessellation([{ ...roller, faces: roller.faces.map(({ facets }) => ({ facets })) }]);
+  const file = (x: typeof m) => decodeMeshes(encodeMeshes([plain, x]).slice().buffer);
+  expect(file(m)[0].paint).toBeUndefined();
+  expect(file(m)[1]).toEqual(m);
+
+  const kept = file(plain).slice(1);
+  expect(takePaint(kept, [m])).toBe(1);
+  expect(kept[0].paint).toEqual(m.paint);
+  expect(await meshRev(kept)).toBe(await meshRev([plain])); // the same picture name: drawings and locks stay
+  const [moved] = meshesFromTessellation([{ ...roller, faces: roller.faces.map((f) => ({ ...f, facets: tri(5) })) }]);
+  expect(takePaint([plain], [moved])).toBe(0);
+
+  const cut = byPaint(m);
+  expect([...cut.own]).toEqual([0, 1, 2, 9, 10, 11]);
+  expect(cut.painted.map((p) => [p.indices.length, p.positions[2], p.positions[11]])).toEqual([[6, 1, 2]]);
 });

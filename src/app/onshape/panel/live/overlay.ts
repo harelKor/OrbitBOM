@@ -2,7 +2,7 @@
 
 import type { RobotModel } from "@/lib/model/build";
 import { edgePositions } from "@/lib/model/edges";
-import { meshesFromTessellation, type Appearance, type Tessellation } from "@/lib/model/mesh";
+import { meshesFromTessellation, type Appearance, type Paint, type Tessellation } from "@/lib/model/mesh";
 import type { DrawItem, DrawShape, PartFrom } from "@/lib/panel/bridge";
 import { multiply } from "@/lib/panel/near";
 import type { FileAt, Job, Kept, Near, NearPart, Reply } from "./shapesWorker";
@@ -89,7 +89,7 @@ export const copyOf = (id: string, k: Kept): DrawShape => ({ id, positions: k.po
 // A kept model's parts as shapes and items. `look`: how each placed part is drawn, or null to leave it out (its file is
 // then not even read). `at`: where the model stands in the open tab, when that isn't the same frame (4x4 row-major, metres).
 // Each call gives fresh copies of the numbers: sending a drawing hands them over.
-export async function drawingOf(model: Model, look: (p: RobotModel["placements"][number]) => Look | null, at?: number[]): Promise<{ shapes: DrawShape[]; items: DrawItem[]; looks: Map<string, Appearance>; failed: number }> {
+export async function drawingOf(model: Model, look: (p: RobotModel["placements"][number]) => Look | null, at?: number[]): Promise<{ shapes: DrawShape[]; items: DrawItem[]; looks: Map<string, Appearance>; paints: Map<string, Paint[]>; failed: number }> {
   const wanted = model.placements.flatMap((p) => {
     const l = model.studios[p.s] ? look(p) : null;
     return l ? [{ p, l }] : [];
@@ -98,6 +98,7 @@ export async function drawingOf(model: Model, look: (p: RobotModel["placements"]
   const read = new Map(await Promise.all(studios.map(async (s) => [s, await readFile({ url: model.studios[s]!, key: model.keys[s] }).catch(() => null)] as const)));
   const shapes = new Map<string, DrawShape>();
   const looks = new Map<string, Appearance>(); // by shape: its colour in the CAD, when it has one
+  const paints = new Map<string, Paint[]>(); // and its painted faces
   const items: DrawItem[] = [];
   for (const { p, l } of wanted) {
     const mesh = read.get(p.s)?.get(partIdOf(p.k));
@@ -105,9 +106,10 @@ export async function drawingOf(model: Model, look: (p: RobotModel["placements"]
     const id = shapeIdOf(model.keys[p.s], partIdOf(p.k));
     if (!shapes.has(id)) shapes.set(id, copyOf(id, mesh));
     if (mesh.look) looks.set(id, mesh.look);
+    if (mesh.paint) paints.set(id, mesh.paint);
     items.push({ ...l, shape: id, t: at ? multiply(at, p.t) : p.t } as DrawItem);
   }
-  return { shapes: [...shapes.values()], items, looks, failed: [...read.values()].filter((x) => !x).length };
+  return { shapes: [...shapes.values()], items, looks, paints, failed: [...read.values()].filter((x) => !x).length };
 }
 
 // Parts as Onshape has them right now, in the same fineness as the kept ones. Without `partIds`: the whole Part Studio.

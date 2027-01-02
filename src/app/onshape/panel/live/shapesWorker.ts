@@ -4,11 +4,11 @@ import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { meshFile } from "@/components/viewer/meshCache";
 import { edgePositions } from "@/lib/model/edges";
-import { decodeMeshes, type Appearance } from "@/lib/model/mesh";
+import { decodeMeshes, type Appearance, type Paint } from "@/lib/model/mesh";
 import { smallestGap } from "@/lib/panel/gap";
 import { ROUND_MM } from "@/lib/panel/near";
 
-export type Kept = { positions: Float32Array; index: Uint32Array; edges: Float32Array; look?: Appearance }; // `look`: its colour in the CAD
+export type Kept = { positions: Float32Array; index: Uint32Array; edges: Float32Array; look?: Appearance; paint?: Paint[] }; // `look`: its colour in the CAD; `paint`: its faces painted another
 export type FileAt = { url: string; key: string };
 // A neighbour's part near the picked one: its file, part id, and where it stands (4x4 row-major, metres).
 export type NearPart = FileAt & { id: string; partId: string; t: number[] };
@@ -39,7 +39,7 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     if (job.kind === "file") {
       const shapes = (await read(job)).map((m): [string, Kept] => {
         const positions = m.positions.slice(); // of its own: decodeMeshes gives views into the file
-        return [m.partId, { positions, index: m.indices.slice(), edges: edgePositions(positions, m.indices), look: m.appearance }];
+        return [m.partId, { positions, index: m.indices.slice(), edges: edgePositions(positions, m.indices), look: m.appearance, paint: m.paint }];
       });
       return post({ n: job.n, shapes }, shapes.flatMap(([, k]) => [k.positions.buffer, k.index.buffer, k.edges.buffer]));
     }

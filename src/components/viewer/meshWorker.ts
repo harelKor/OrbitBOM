@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { edgePositions } from "@/lib/model/edges";
-import { decodeMeshes, type Appearance } from "@/lib/model/mesh";
+import { decodeMeshes, type Appearance, type Paint } from "@/lib/model/mesh";
 import { topology, type Topology } from "@/lib/model/topology";
 import { meshFile, sweepMeshCache } from "./meshCache";
 
@@ -24,6 +24,7 @@ export type Shape = {
   edges: Float32Array;
   bvh: ArrayBuffer[]; // MeshBVH roots, for MeshBVH.deserialize on the same index
   appearance?: Appearance;
+  paint?: Paint[]; // faces painted another colour
 };
 
 export type WorkerReply =
@@ -57,7 +58,7 @@ async function studio(id: number, url: string, key: string | null) {
     const roots = MeshBVH.serialize(bvh, { cloneBuffers: false }).roots as ArrayBuffer[];
     const edges = edgePositions(positions, index);
     keep.push({ positions: positions.slice(), index: index.slice() });
-    shapes.push({ partId: m.partId, positions, normals, index, edges, bvh: roots, ...(m.appearance && { appearance: m.appearance }) });
+    shapes.push({ partId: m.partId, positions, normals, index, edges, bvh: roots, ...(m.appearance && { appearance: m.appearance }), ...(m.paint && { paint: m.paint }) });
     transfer.push(positions.buffer, normals.buffer, index.buffer, edges.buffer, ...roots);
   }
   kept.set(id, keep);
