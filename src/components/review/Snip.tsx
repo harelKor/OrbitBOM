@@ -126,6 +126,7 @@ export function SnipEditor({
   error,
   onConfirm,
   onClose,
+  full = false,
 }: {
   title: React.ReactNode;
   src: string | null;
@@ -139,7 +140,9 @@ export function SnipEditor({
   error?: string | null;
   onConfirm: (lines: Line[]) => void;
   onClose: () => void;
+  full?: boolean; // the picture as big as its page (the strip in Onshape)
 }) {
+  const room = full ? "100dvh - 11rem" : "70dvh";
   const [lines, setLines] = useState<Line[]>(initial);
   const [history, setHistory] = useState<Line[][]>([]);
   const [color, setColor] = useState<string>(SNIP_COLORS[0]);
@@ -180,7 +183,7 @@ export function SnipEditor({
       open
       onClose={onClose}
       title={title}
-      width="w-[min(64rem,calc(100vw-1rem))]"
+      width={full ? "w-[calc(100vw-1rem)]" : "w-[min(64rem,calc(100vw-1rem))]"}
       compact
       actions={
         editing ? (
@@ -246,7 +249,7 @@ export function SnipEditor({
         </div>
         )}
         {changed && changed.length > 0 && <p className="text-xs text-muted">{changed.map((c) => `${c.name} changed`).join(" · ")}</p>}
-        <div className="relative mx-auto w-full overflow-hidden rounded border border-line bg-raised" style={{ aspectRatio: `${w} / ${h}`, maxHeight: "70dvh", maxWidth: `calc(70dvh * ${w / h})` }}>
+        <div className="relative mx-auto w-full overflow-hidden rounded border border-line bg-raised" style={{ aspectRatio: `${w} / ${h}`, maxHeight: `calc(${room})`, maxWidth: `calc((${room}) * ${w / h})` }}>
           {src && (
             // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 link or a local data URL
             <img src={src} alt="" className="absolute inset-0 h-full w-full select-none" draggable={false} />

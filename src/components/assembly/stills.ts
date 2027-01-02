@@ -57,6 +57,7 @@ export const oldFlip = (f: { okKey: string | null; badKey: string | null; look?:
 const kept = new Set<string>();
 export function useFillStills(robotId: string | null, step: AssemblyStep, urls: (string | null)[], sigs: readonly (string | undefined)[]) {
   const g = step.guide;
+  const next = !!step.redrawn; // the pictures that wait for CAD
   const n = Math.max(1, g?.shots.length ?? 0);
   const need = !!robotId && !!g && (g.shots.some((x, i) => oldStill(x, sigs[i])) || (!!g.flip && oldFlip(g.flip, sigs[n])));
   const id = `${step.id}:${sigs.join()}`; // once a visit for each thing it shows
@@ -84,9 +85,9 @@ export function useFillStills(robotId: string | null, step: AssemblyStep, urls: 
       }
       const ok = g.flip ? await send(oldFlip(g.flip, now[n]), n) : null;
       const bad = g.flip ? await send(oldFlip(g.flip, now[n]), n + 1) : null;
-      if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad, sigs: sigOf, was, flipSig: now[n], flipWas: g.flip?.okKey ?? null });
+      if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad, sigs: sigOf, was, flipSig: now[n], flipWas: g.flip?.okKey ?? null, next });
     })().catch(() => {});
-  }, [all, robotId, g, step.id, id, n]);
+  }, [all, robotId, g, next, step.id, id, n]);
 }
 
 // A still, made smaller (about 960 px wide) and uploaded; null when storage isn't set up or it fails.

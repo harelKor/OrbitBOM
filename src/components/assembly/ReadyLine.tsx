@@ -110,7 +110,7 @@ const MAX_NEXT = 8;
 // What can be built now, one row a system or sub-assembly, as different students build them side by
 // side (Harel, 2026-12-26: "next steps so students can see what is available to build"). The ones somebody is
 // on come last, with their name (`rows`, lib/assembly/working.ts). `children`: Fetch, under them.
-export function NextSteps({ book, place, rows, me, onGo, children }: { book: Book; place: Place; rows: NextRow[]; me?: string; onGo: (p: Place, stepId: string) => void; children?: React.ReactNode }) {
+export function NextSteps({ book, place, rows, me, onGo, free, children }: { book: Book; place: Place; rows: NextRow[]; me?: string; onGo: (p: Place, stepId: string) => void; free?: React.ReactNode; children?: React.ReactNode }) {
   const lang = useLang();
   const [all, setAll] = useState(false);
   if (!rows.length) return null;
@@ -123,7 +123,10 @@ export function NextSteps({ book, place, rows, me, onGo, children }: { book: Boo
   const colorOf = (p: Place) => (p.sub ? subColor(p.sub) : p.systemId ? systemColor(book.systems.findIndex((s) => s.id === p.systemId)) : null);
   return (
     <section className="rounded-lg border border-dashed border-line p-2.5">
-      <h2 className="mb-1.5 text-xs text-subtle">Next steps</h2>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h2 className="text-xs text-subtle">Next steps</h2>
+        {free}
+      </div>
       <ul className="flex flex-wrap gap-1.5">
         {rows.slice(0, all ? undefined : MAX_NEXT).map((x) => {
           const name = nameOf(x.place);
@@ -154,7 +157,7 @@ export function NextSteps({ book, place, rows, me, onGo, children }: { book: Boo
           Show all
         </button>
       )}
-      {children && <div className="mt-2.5 empty:hidden">{children}</div>}
+      {children && <div className="mt-2.5 flex flex-wrap gap-2 empty:hidden">{children}</div>}
     </section>
   );
 }

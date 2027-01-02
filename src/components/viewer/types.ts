@@ -50,11 +50,12 @@ export type ViewerModel = {
 export type ViewerMode = "status" | "cad" | "tint" | "build";
 
 // One instanced mesh per (subsystem, Part Studio, part): `keys[i]` is the BOM key of copy i, `g`
-// its subsystem group, `look` Onshape's appearance from the file.
+// its subsystem group, `look` Onshape's appearance from the file, `paint`: some faces have another colour
+// (its geometry's `paint` attribute, paint.ts).
 // A Geometry sketch is one too (sketches.ts): one copy, no faces, its lines and points as
 // children, `sketch` its name; its points are already where it sits, so its copy is at identity.
 // `bodies[i]`: copy i's rigid body (-1: none), for moving along the mates.
-export type PartMesh = { mesh: THREE.InstancedMesh; keys: string[]; g: number; look?: Appearance; sketch?: { name: string }; bodies?: number[] };
+export type PartMesh = { mesh: THREE.InstancedMesh; keys: string[]; g: number; look?: Appearance; paint?: boolean; sketch?: { name: string }; bodies?: number[] };
 
 // A part instance hidden with Y: its mesh, its index there, and its BOM key.
 export type Gone = { m: number; i: number; key: string };

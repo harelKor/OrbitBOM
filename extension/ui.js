@@ -4,7 +4,7 @@
 (() => {
   const TAG = "orbitparts";
   const SITE = new URL(chrome.runtime.getManifest().homepage_url).origin;
-  const BRIDGE = 2; // src/lib/panel/bridge.ts: what this copy can do
+  const BRIDGE = 3; // src/lib/panel/bridge.ts: what this copy can do
   const tell = (type, data, move = []) => window.postMessage({ tag: TAG, from: "ui", type, data }, location.origin, move);
 
   const host = document.createElement("div");
@@ -19,6 +19,13 @@
       iframe { border: 0; display: block; color-scheme: normal; }
       #strip, #open { position: fixed; right: var(--right, 44px); bottom: 58px; z-index: 2000; border-radius: 10px; box-shadow: 0 2px 14px #0004, 0 0 0 1px #00000026; }
       #strip { overflow: hidden; }
+      #strip.full, #pop.full { inset: 16px !important; z-index: 2003; }
+      #strip.full iframe, #pop.full iframe { width: 100%; height: 100%; }
+      /* A comment beside its pin, its tail on the pin. Over the strip, so it's never half under it. */
+      #pop { position: fixed; z-index: 2001; --paper: #fff; }
+      #pop iframe { position: relative; border-radius: 12px; background: var(--paper); box-shadow: 0 6px 24px #0005, 0 0 0 1px #00000026; }
+      #pop i { position: absolute; width: 14px; height: 14px; transform: rotate(45deg); background: var(--paper); box-shadow: 0 0 0 1px #00000026; }
+      #pop.full i { display: none; }
       #open { background: #0000cc; padding: 8px 14px; }
       /* See-through, not hidden: Chrome doesn't draw a hidden frame, and React starts a page on a drawn one. */
       .waiting { opacity: 0; pointer-events: none; }
@@ -36,6 +43,7 @@
     </style>
     <div id="pins"></div>
     <div id="strip" class="waiting"></div>
+    <div id="pop" class="waiting"><i></i></div>
     <button id="open" hidden>OrbitParts</button>
     <div id="window" hidden><header><span>OrbitParts</span><button id="here" hidden>Show this tab</button><button id="close" title="Close (Alt+O)">Close</button></header></div>`;
   document.documentElement.append(host);
@@ -47,14 +55,14 @@
 
   // Our pages' private channels, which Onshape's own page can't listen to: the strip's and the window's. Each time a
   // page has loaded it says so, and gets a new one.
-  const lines = { strip: null, window: null };
+  const lines = { strip: null, window: null, pop: null };
   const say = (type, data, who) => {
-    for (const w of who ? [who] : ["strip", "window"]) lines[w]?.postMessage({ type, ...data });
+    for (const w of who ? [who] : Object.keys(lines)) lines[w]?.postMessage({ type, ...data });
   };
   const frameOf = (who) => root.querySelector(`#${who} iframe`);
   window.addEventListener("message", (e) => {
     if (e.origin !== SITE || e.data?.orbitparts !== "here") return;
-    const who = ["strip", "window"].find((w) => frameOf(w)?.contentWindow === e.source);
+    const who = Object.keys(lines).find((w) => frameOf(w)?.contentWindow === e.source);
     if (!who) return;
     if (who === "strip") ready = false;
     drop(who);
@@ -68,7 +76,7 @@
     lines[who]?.close();
     lines[who] = null;
     if (who === "window") setPins([], who);
-    tell("gone", { who });
+    if (who !== "pop") tell("gone", { who });
   }
 
   // The strip: made when a document first opens, and kept.
@@ -96,12 +104,20 @@
     if (m.type === "ready") {
       if (who === "strip") ready = true;
       for (const [type, data] of Object.entries(latest)) say(type, data, who);
+      if (who === "pop" && popped) say("pop", { data: popped }, who);
       show();
     }
-    if (m.type === "size" && who === "strip") {
-      const frame = frameOf("strip");
+    if (m.type === "size" && who !== "window") {
+      const frame = frameOf(who);
+      $(who).classList.toggle("full", !!m.full);
       frame.width = limit(m.w, innerWidth - 100);
       frame.height = limit(m.h, innerHeight - 160);
+      if (who === "pop" && popped) popSized = true;
+      putPop();
+    }
+    if (m.type === "pop") {
+      setPop(who === "strip" ? m.data : null);
+      if (who === "pop") say("popped", {}, "strip");
     }
     if (m.type === "wide" && who === "window") {
       $("window").style.width = `${Math.max(320, limit(m.w, innerWidth - 80))}px`;
@@ -116,7 +132,7 @@
     }
     if (m.type === "open") openWindow(m.path);
     if (m.type === "close") closeWindow();
-    if (m.type === "again") say("again", {}, who === "strip" ? "window" : "strip");
+    if (m.type === "again") for (const w of ["strip", "window"]) if (w !== who) say("again", {}, w);
     if (m.type === "ask") {
       if (m.what === "region") region().then((data) => say("answer", { n: m.n, data }, who));
       else {
@@ -125,6 +141,73 @@
       }
     }
   }
+
+  // The comment beside its pin. Its frame is made with the first comment pins and kept, so a press opens it at once.
+  let popped = null; // what it shows
+  let popSized = false; // it has drawn that, so its size is its own
+  let popSide = null;
+  const spots = new Map(); // where each pin is now: [x, y, width], its foot and left side
+  const GAP = 12;
+  function makePop() {
+    if (frameOf("pop")) return;
+    const frame = document.createElement("iframe");
+    frame.allow = "clipboard-write";
+    frame.width = 400;
+    frame.height = 200;
+    frame.src = `${SITE}/onshape/panel/live/comment`;
+    $("pop").append(frame);
+  }
+  function setPop(data) {
+    if (data) makePop();
+    if (data?.c.id !== popped?.c.id) {
+      popSized = false;
+      popSide = null;
+    }
+    popped = data;
+    say("pop", { data }, "pop");
+    if (!data) $("pop").classList.remove("full");
+    putPop();
+  }
+  // Over the pin, else under it, else beside it: where it fits whole. It stays on its side while that still fits, so it
+  // doesn't jump about as the model turns. With its pin out of sight it waits where it was.
+  function putPop() {
+    const el = $("pop");
+    el.classList.toggle("waiting", !popped || !popSized);
+    const box = popped && popSized && document.getElementById("canvas")?.getBoundingClientRect();
+    if (!box) return;
+    const tail = el.querySelector("i");
+    const [w, h] = [Number(frameOf("pop").width), Number(frameOf("pop").height)];
+    const right = Math.min(box.right, $("window").hidden ? Infinity : $("window").getBoundingClientRect().left) - 8;
+    const spot = spots.get(popped.c.id);
+    tail.hidden = !spot;
+    const into = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+    const [left, top, bottom] = [box.left + 8, box.top + 8, box.bottom - 8];
+    if (!spot) {
+      if (!el.style.left) Object.assign(el.style, { left: `${Math.max(left, right - w)}px`, top: `${Math.max(top, bottom - h - 60)}px` });
+      return;
+    }
+    const [x, y, pin] = spot;
+    const fits = { over: y - 26 - GAP - h >= top, under: y + GAP + h <= bottom, right: x + pin + GAP + w <= right, left: x - GAP - w >= left };
+    if (!popSide || !fits[popSide]) popSide = Object.keys(fits).find((s) => fits[s]) ?? "right";
+    const upright = popSide === "over" || popSide === "under";
+    const at = upright
+      ? [into(x + pin / 2 - 28, left, right - w), popSide === "over" ? y - 26 - GAP - h : y + GAP]
+      : [popSide === "right" ? Math.max(left, Math.min(x + pin + GAP, right - w)) : x - GAP - w, into(y - 13 - h / 2, top, bottom - h)];
+    Object.assign(el.style, { left: `${Math.round(at[0])}px`, top: `${Math.round(at[1])}px` });
+    const along = upright ? into(x + pin / 2 - at[0] - 7, 12, w - 26) : into(y - 13 - at[1] - 7, 12, h - 26);
+    Object.assign(tail.style, upright ? { left: `${along}px`, top: popSide === "over" ? `${h - 8}px` : "-6px" } : { top: `${along}px`, left: popSide === "right" ? "-6px" : `${w - 8}px` });
+  }
+  // The model pressed (not turned) closes it, unless something is being written in it: its page decides.
+  let down = null;
+  window.addEventListener("pointerdown", (e) => (down = popped && e.target?.id === "canvas" ? [e.clientX, e.clientY] : null), true);
+  window.addEventListener(
+    "pointerup",
+    (e) => {
+      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) say("tap", {}, "pop");
+      down = null;
+    },
+    true,
+  );
 
   // A rectangle dragged over the 3D view: parts of its width and height, or null when given up (Escape).
   let giveUp = null;
@@ -254,6 +337,7 @@
   const pinsOf = { strip: [], window: [] };
   function setPins(its, who) {
     pinsOf[who] = its;
+    if (who === "strip" && its.some((p) => !p.id.startsWith("hole:"))) makePop();
     const list = [...pinsOf.strip, ...pinsOf.window.map((p) => ({ ...p, id: `window ${p.id}` }))];
     const ids = new Set(list.map((p) => p.id));
     for (const [id, el] of shown) {
@@ -283,6 +367,7 @@
   const wide = new Map(); // a pin's width by its text, measured once
   function putPins(data) {
     const taken = [];
+    spots.clear();
     for (const p of data) {
       const el = shown.get(p.id);
       if (!el) continue;
@@ -298,8 +383,10 @@
         x = hit.x + hit.w;
       }
       taken.push({ x, y, w });
+      spots.set(p.id, [x, y, w - 3]);
       el.style.transform = `translate(${x}px, calc(${y}px - 100%))`;
     }
+    if (popped) putPop();
   }
 
   window.addEventListener("message", (e) => {
@@ -313,6 +400,7 @@
         makeStrip();
       }
       $("here").hidden = $("window").hidden || !place || place.kind === "other" || shownTab === tabOf(place);
+      $("pop").style.setProperty("--paper", data.dark ? "#151925" : "#fff");
       say("place", data);
       show();
     }

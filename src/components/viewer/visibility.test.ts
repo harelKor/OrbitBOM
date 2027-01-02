@@ -71,6 +71,13 @@ describe("visibility", () => {
     expect(drawn()).toBe(0);
     v.tools.leaveOut([]);
     expect(v.gone()).toHaveLength(0);
+    // The blue plan of what isn't built yet needs no slider.
+    v.tools.planLeftOut(true);
+    v.tools.leaveOut(["b"]);
+    expect(drawn()).toBe(1);
+    v.tools.planLeftOut(false);
+    expect(drawn()).toBe(0);
+    v.tools.leaveOut([]);
   });
 
   it("leaves a mesh with every copy hidden out of the drawing, and only that one", () => {

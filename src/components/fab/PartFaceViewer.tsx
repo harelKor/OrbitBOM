@@ -17,10 +17,7 @@ const FLAT_COS = 0.999;
 // One part from the batch's saved mesh file (the same file Auto Layout read: no Onshape calls),
 // lying on its face down, which is green. A click on another flat face (not a curved or tiny one)
 // makes it the face down; `onPick` gets its outward normal in Part Studio axes.
-// `mesh` (metres): a shape the page already holds (the print plates), in place of the file.
-type Shape = { positions: ArrayLike<number>; indices: ArrayLike<number> };
-type Source = { meshUrl: string; onshapePartId: string; mesh?: undefined } | { mesh: Shape; meshUrl?: undefined; onshapePartId?: undefined };
-export function PartFaceViewer({ meshUrl, onshapePartId, mesh: given, down, onPick, busy }: Source & { down: V3; onPick: (down: V3) => void; busy: boolean }) {
+export function PartFaceViewer({ meshUrl, onshapePartId, down, onPick, busy }: { meshUrl: string; onshapePartId: string; down: V3; onPick: (down: V3) => void; busy: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,13 +93,10 @@ export function PartFaceViewer({ meshUrl, onshapePartId, mesh: given, down, onPi
 
     (async () => {
       try {
-        const read = async (url: string): Promise<Shape | undefined> => {
-          const res = await fetch(url);
-          if (!res.ok || !res.body) throw new Error(`model file ${res.status}`);
-          const buf = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-          return decodeMeshes(buf).find((x) => x.partId === onshapePartId);
-        };
-        const m = given ?? (await read(meshUrl!));
+        const res = await fetch(meshUrl);
+        if (!res.ok || !res.body) throw new Error(`model file ${res.status}`);
+        const buf = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+        const m = decodeMeshes(buf).find((x) => x.partId === onshapePartId);
         if (disposed) return;
         if (!m) throw new Error("This part isn't in its saved 3D file.");
         const P = m.positions;
@@ -238,7 +232,7 @@ export function PartFaceViewer({ meshUrl, onshapePartId, mesh: given, down, onPi
       el.removeChild(renderer.domElement);
     };
     // The face down changes through `current`, without reloading the file.
-  }, [meshUrl, onshapePartId, given]);
+  }, [meshUrl, onshapePartId]);
 
   // A new face down (Flip, a pick saved, Automatic) re-lays the part in place.
   useEffect(() => {

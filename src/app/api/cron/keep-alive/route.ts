@@ -9,6 +9,7 @@ import { sweepStrayUploads } from "@/lib/storage/sweep";
 import { purgeTrash } from "@/lib/trash";
 import { suggestLetterBumps } from "@/lib/naming/bump";
 import { pruneOnshapeCache } from "@/lib/onshape/cachePrune";
+import { repaintFiles } from "@/lib/model/repaint";
 import { pruneVisits } from "@/lib/data/activity";
 import { pruneScans } from "@/lib/data/scans";
 import { pushDaily } from "@/lib/push/events";
@@ -62,8 +63,10 @@ export async function GET(request: NextRequest) {
   // Web Push (plan/web-push.md): lends past their return date, the Onshape year running low, and
   // forgetting sent keys older than 60 days.
   const push = await pushDaily().catch(failed);
+  // Older 3D files learn their painted faces, once (Harel, 2027-01-02).
+  const repainted = await repaintFiles(Date.now() + 120_000).catch(failed);
   const supabase = await wakeSupabase().catch(failed);
-  const steps = { supabase, backup, uploadsSwept, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, visitsPruned, scansPruned, letterBumps, push };
+  const steps = { supabase, backup, uploadsSwept, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, visitsPruned, scansPruned, letterBumps, push, repainted };
   const errors = Object.entries(steps).filter(([, v]) => !!v && typeof v === "object" && "error" in v).map(([k]) => k);
   if (errors.length) console.error("keep-alive: failed steps", errors.join(", "), JSON.stringify(steps));
   return NextResponse.json(

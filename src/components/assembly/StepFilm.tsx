@@ -18,9 +18,17 @@ import { partOf, type StepView } from "./stepView";
 import { usePageScroll } from "./usePageScroll";
 
 // The bench stands in the dark in light mode too, like the kept pictures.
-const DARK = { "--color-surface": "#151925", "--color-ink": "#0b0d14", "--color-raised": "#1d2230", "--color-line": "#272d3d", "--color-line-strong": "#353c50", "--color-fg": "#eef0f6", "--color-fg-2": "#cfd3de", "--color-muted": "#a3a9b8" } as CSSProperties;
+export const DARK = { "--color-surface": "#151925", "--color-ink": "#0b0d14", "--color-raised": "#1d2230", "--color-line": "#272d3d", "--color-line-strong": "#353c50", "--color-fg": "#eef0f6", "--color-fg-2": "#cfd3de", "--color-muted": "#a3a9b8" } as CSSProperties;
 
 export type Chapter = { at: number; n: number }; // the picture playing; a new `n` plays it again
+// In the reader (Reader.tsx) each sentence plays once as it is read, and goes on to the next, this step's or
+// the one after it, only while Play was pressed.
+export type ReaderFilm = {
+  run: boolean;
+  onRun: (run: boolean) => void;
+  onNext: () => void;
+  onIdle: (idle: boolean) => void;
+};
 
 // A step as one film (Harel, 2026-12-26, like the LEGO app's): the parts wait in the tray under it (Tray.tsx),
 // fly out and go in one by one, and it carries on through the step's pictures by itself till the last.
@@ -35,6 +43,7 @@ export function StepFilm({
   stills,
   feed,
   onTools,
+  reader,
 }: {
   data: AssemblyData;
   view: StepView;
@@ -45,6 +54,7 @@ export function StepFilm({
   stills: (string | null)[]; // one still to be drawn (null) holds the film back a moment
   feed: FilmFeed; // tells the tray where the parts are
   onTools: (t: SceneTools | null) => void;
+  reader?: ReaderFilm;
 }) {
   const [tools, setTools] = useState<SceneTools | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -66,7 +76,7 @@ export function StepFilm({
     const p = key ? partOf(data, key) : undefined;
     if (p) void openPartWindow(p.id);
   };
-  const ready = loaded && stills.every((s) => s !== null);
+  const ready = loaded && (!!reader || stills.every((s) => s !== null));
   useEffect(() => {
     if (!tools || !ready) return;
     const off = tools.watchFilm(feed.setFrame);
@@ -85,7 +95,7 @@ export function StepFilm({
       </div>
       {/* Its still stays until the parts are in, so waking up doesn't blink. */}
       {!ready && <div className="absolute inset-0" style={{ background: SHOT_BACK }}>{still && <StillShot url={still} scene={view.scenes[chapter.at]} />}</div>}
-      {ready && tools && <Controls tools={tools} view={view} sentences={sentences} chapter={chapter} onChapter={onChapter} />}
+      {ready && tools && <Controls tools={tools} view={view} sentences={sentences} chapter={chapter} onChapter={onChapter} reader={reader} />}
     </div>
   );
 }
@@ -93,9 +103,12 @@ export function StepFilm({
 // A step where no part moves in any picture is a plain 3D view, with no player (Harel, 2026-12-26).
 export const hasFilm = (scenes: readonly Scene[]) => scenes.some((s) => s.moves.some((m) => m.keys.length > 0));
 
+// How long a picture takes: in the reader it waits for its sentence to be read only while it goes on by itself.
+const endOf = (c: { long: number; hold: number }, reader: ReaderFilm | undefined) => c.long + (reader && !reader.run ? 0 : c.hold);
+
 const ROUND = "press flex shrink-0 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm hover:bg-white/25 active:scale-[0.96]";
 
-function Controls({ tools, view, sentences, chapter, onChapter }: { tools: SceneTools; view: StepView; sentences: string[]; chapter: Chapter; onChapter: (c: Chapter) => void }) {
+function Controls({ tools, view, sentences, chapter, onChapter, reader }: { tools: SceneTools; view: StepView; sentences: string[]; chapter: Chapter; onChapter: (c: Chapter) => void; reader?: ReaderFilm }) {
   const { scenes, names } = view;
   const kindOf = useCallback(
     (key: string): Kind => {
@@ -105,9 +118,15 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
     [names],
   );
   const n = scenes.length;
-  const still = !hasFilm(scenes);
+  // In the reader the camera glides on to a picture where nothing moves too.
+  const still = !reader && !hasFilm(scenes);
   const { at } = chapter;
   const [playing, setPlaying] = useState(() => !still && !calm());
+  const passed = useRef<Chapter | null>(null);
+  const go = useRef(reader);
+  useEffect(() => {
+    go.current = reader;
+  });
   const [shown, setShown] = useState(0); // 0..1 of this picture
   const [free, setFree] = useState(false);
   const clock = useRef({ sec: 0, long: 1, hold: 1, began: false });
@@ -116,14 +135,14 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
   const draw = useCallback(() => {
     const c = clock.current;
     tools.filmTime(Math.min(c.sec, c.long));
-    setShown(Math.min(1, c.sec / (c.long + c.hold)));
+    setShown(Math.min(1, c.sec / endOf(c, go.current)));
   }, [tools]);
   useEffect(() => {
     const c = clock.current;
     c.long = tools.film(scenes, at, kindOf, c.began);
     c.began = true;
     c.hold = readingTime(sentences[at] ?? "", c.long);
-    c.sec = start.current !== null ? start.current * (c.long + c.hold) : still || calm() ? c.long : 0;
+    c.sec = start.current !== null ? start.current * endOf(c, go.current) : still || calm() ? c.long : 0;
     start.current = null;
     tools.filmTime(Math.min(c.sec, c.long));
     const f = requestAnimationFrame(draw);
@@ -141,8 +160,15 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
       last = now;
       if (under) return void (frame = requestAnimationFrame(tick));
       draw();
-      if (c.sec < c.long + c.hold) frame = requestAnimationFrame(tick);
-      else if (at < n - 1) onChapter({ at: at + 1, n: chapter.n });
+      if (c.sec < endOf(c, go.current)) frame = requestAnimationFrame(tick);
+      else if (go.current) {
+        // Once: the 3D turns to the next one a moment later.
+        if (!go.current.run) setPlaying(false);
+        else if (passed.current !== chapter) {
+          passed.current = chapter;
+          go.current.onNext();
+        }
+      } else if (at < n - 1) onChapter({ at: at + 1, n: chapter.n });
       else setPlaying(false);
     };
     frame = requestAnimationFrame(tick);
@@ -153,12 +179,28 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
   useEffect(() => {
     if (asked.current === chapter.n) return;
     asked.current = chapter.n;
-    if (still) return;
+    if (still || (go.current && !go.current.run && calm())) return;
     const f = requestAnimationFrame(() => setPlaying(true));
     return () => cancelAnimationFrame(f);
   }, [chapter, still]);
-  const ended = !playing && at === n - 1 && shown >= 0.999;
+  const idle = !playing;
+  const onIdle = reader?.onIdle;
+  useEffect(() => {
+    if (!onIdle) return;
+    const t = setTimeout(() => onIdle(idle), idle ? 400 : 0);
+    return () => clearTimeout(t);
+  }, [idle, onIdle]);
+  // Play goes on through the job; a sentence that plays as it's read shows Play too.
+  const going = reader ? playing && reader.run : playing;
+  const ended = !reader && !playing && at === n - 1 && shown >= 0.999;
   const toggle = () => {
+    if (reader) {
+      reader.onRun(!going);
+      if (going) return setPlaying(false);
+      const c = clock.current;
+      if (c.sec >= c.long) onChapter({ at, n: chapter.n + 1 });
+      return setPlaying(true);
+    }
     if (playing) return setPlaying(false);
     if (ended || (calm() && shown > 0)) {
       start.current = 0;
@@ -174,7 +216,7 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
       start.current = part;
       onChapter({ at: to, n: chapter.n });
     } else {
-      clock.current.sec = part * (clock.current.long + clock.current.hold);
+      clock.current.sec = part * endOf(clock.current, reader);
       draw();
     }
   };
@@ -188,8 +230,8 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
       )}
       {!still && (
         <div data-keeps-page={playing ? "" : undefined} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5 max-sm:pb-2">
-          <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}>
-            <Icon name={playing ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
+          <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={going ? "Pause" : ended ? "Play again" : "Play"}>
+            <Icon name={going ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
           </button>
           <div className="pointer-events-auto relative flex h-9 min-w-0 flex-1 items-center gap-1 rounded focus-within:outline-2 focus-within:outline-white">
             {fills.map((i) => (

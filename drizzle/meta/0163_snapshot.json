@@ -1,5 +1,5 @@
 {
-  "id": "c799f1bf-47ef-4825-bb3d-7a243c38aa24",
+  "id": "d6fe7bdb-9e8c-40ca-9392-0053ab3dc580",
   "prevId": "511cb18d-512d-49f7-a2bc-ff681ca288ff",
   "version": "7",
   "dialect": "postgresql",
@@ -319,6 +319,134 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.assembly_asks": {
+      "name": "assembly_asks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "step_id": {
+          "name": "step_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shot_id": {
+          "name": "shot_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "assembly_asks_step_idx": {
+          "name": "assembly_asks_step_idx",
+          "columns": [
+            {
+              "expression": "step_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "assembly_asks_open_idx": {
+          "name": "assembly_asks_open_idx",
+          "columns": [
+            {
+              "expression": "step_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "shot_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "member_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "closed_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assembly_asks_step_id_assembly_steps_id_fk": {
+          "name": "assembly_asks_step_id_assembly_steps_id_fk",
+          "tableFrom": "assembly_asks",
+          "tableTo": "assembly_steps",
+          "columnsFrom": [
+            "step_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "assembly_asks_member_id_members_id_fk": {
+          "name": "assembly_asks_member_id_members_id_fk",
+          "tableFrom": "assembly_asks",
+          "tableTo": "members",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.assembly_steps": {
       "name": "assembly_steps",
       "schema": "",
@@ -442,6 +570,18 @@
         },
         "job": {
           "name": "job",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_guide": {
+          "name": "next_guide",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "drawn_of": {
+          "name": "drawn_of",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -7215,12 +7355,6 @@
         },
         "note": {
           "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note_photo": {
-          "name": "note_photo",
           "type": "text",
           "primaryKey": false,
           "notNull": false

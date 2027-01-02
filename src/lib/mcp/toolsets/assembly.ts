@@ -3,6 +3,9 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { can, effectiveMode } from "@/components/shell/mode";
+import { ASK_KINDS, askedOf } from "@/lib/assembly/asks";
+import { CHANGE_WORDS } from "@/lib/assembly/drawn";
+import { stepChanges } from "@/lib/assembly/drawnSave";
 import { ROBOT } from "@/lib/assembly/groups";
 import { saveStep, StepError, tickStep } from "@/lib/assembly/steps";
 import { deleteSub, moveSubParts, renameSub } from "@/lib/assembly/subs";
@@ -72,12 +75,43 @@ read(
           code: x.code,
           name: x.name,
           parts: parts(x.keys, s.id).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n })),
+          ...(details && { items: x.keys }),
           progress: book.progress({ systemId: s.id, sub: x.code }),
           steps: steps(s.id, x.code),
         })),
       }));
     if (system_id && !out.length) throw new ToolError("That system isn't on this robot.");
     return system_id ? out : { robot: { progress: book.progress(ROBOT), steps: steps(null, null) }, systems: out };
+  },
+);
+
+read(
+  "get_assembly_to_fix",
+  "instruct",
+  "The approved assembly steps whose pictures need a look, before writing anything new: pictures a builder pressed \"?\" on (what wasn't clear: Can't see it, Which part?, Doesn't fit, Wrong order, and how many asked), steps whose parts CAD changed since their pictures were drawn (new shape, moved, another amount, not in the 3D any more), and steps whose redrawn pictures already wait for the CAD Team. Draw them again with draft_assembly_steps, action redraw. robot_id from list_robots; system_id narrows it to one system.",
+  z.object({ robot_id: uuid, system_id: uuid.optional() }),
+  async ({ robot_id, system_id }) => {
+    const data = await loadAssembly(robot_id, { drafts: true, working: true });
+    const book = makeBook(data);
+    const changes = await stepChanges(robot_id, data, false);
+    const steps = data.steps.flatMap((s) => {
+      if (s.draft || (system_id && s.systemId !== system_id)) return [];
+      const asked = shotsOf(s).flatMap((x, i) => askedOf(data.asks?.[s.id] ?? [], x.id).map((a) => ({ picture: i + 1, sentence: x.text, what: ASK_KINDS[a.kind], how_many: a.n })));
+      const changed = (changes[s.id] ?? []).map((c) => ({ part: c.name, what: CHANGE_WORDS[c.how] }));
+      if (!asked.length && !changed.length && !s.next) return [];
+      return [{
+        id: s.id,
+        n: book.steps({ systemId: s.systemId, sub: s.subCode }).indexOf(s) + 1,
+        title: stepTitle(book, s),
+        system: s.systemId ? book.systemName(s.systemId) : null,
+        system_id: s.systemId,
+        sub_assembly: s.subCode && s.systemId ? book.subName(s.systemId, s.subCode) : undefined,
+        asked: asked.length ? asked : undefined,
+        changed_in_cad: changed.length ? changed : undefined,
+        new_pictures_wait: s.next ? true : undefined,
+      }];
+    });
+    return { steps };
   },
 );
 

@@ -136,6 +136,16 @@ const FRAME = 0.7;
 const SHORT = FRAME - 2 * TUBE.h; // the frame's side tubes fit between the front and back ones
 const LONG_STANDOFF = 0.396;
 
+// A roller: its outside face painted dark.
+function sleeved(m: Mesh): Mesh {
+  const r = (v: number) => Math.hypot(m.positions[v * 3], m.positions[v * 3 + 1]);
+  // The last face that touches only the outside: its vertices are in a row at the end.
+  const n = m.positions.length / 3;
+  let from = n;
+  while (from > 0 && r(from - 1) > 0.006) from--;
+  return { ...m, paint: [{ from, count: n - from, color: [0.24, 0.22, 0.22] }] };
+}
+
 // The sandbox's one Part Studio: every shape, by part id.
 export function sandboxStudio(): Mesh[] {
   return [
@@ -143,7 +153,7 @@ export function sandboxStudio(): Mesh[] {
     meshOf("TUBE_L", boxTube(TUBE.w, TUBE.h, 0.0016, FRAME), BLUE),
     meshOf("TUBE_S", boxTube(TUBE.w, TUBE.h, 0.0016, SHORT), BLUE),
     meshOf("STANDOFF", standoff(0.0025, 0.00635, 0.1), BRASS),
-    meshOf("STANDOFF_L", standoff(0.0025, 0.00635, LONG_STANDOFF), BRASS),
+    sleeved(meshOf("STANDOFF_L", standoff(0.0025, 0.00635, LONG_STANDOFF), BRASS)),
     meshOf("PC_BELLY", sheet(0.6, 0.6, 0.003), POLYCARB),
     meshOf("PC_SHIELD", sheet(0.24, 0.4, 0.003), POLYCARB),
   ];

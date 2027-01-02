@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { assignReviewComment, replyToReviewComment, setReviewCommentStatus, type CommentResult } from "@/app/(app)/review-comments-actions";
+import { useEffect, useState } from "react";
+import { assignReviewComment, replyToReviewComment, saveReviewSnip, setReviewCommentStatus, type CommentResult } from "@/app/(app)/review-comments-actions";
 import { CommentText } from "@/components/review/CommentText";
 import { ForSelect } from "@/components/review/ForSelect";
 import { SnipPicture } from "@/components/review/Snip";
@@ -11,19 +11,24 @@ import type { LiveComment } from "@/lib/panel/live";
 import { allowedStatuses, isActive, needsNote, statusOf, type CommentStatus } from "@/lib/reviews/status";
 import { safeAction } from "@/lib/safeAction";
 import { Close } from "../Close";
+import { BigSnip } from "./BigSnip";
 import type { StripProps } from "../strip";
 import { versionHere } from "./fixed";
 import { LinkChips } from "./LinkChips";
 import { useGo } from "./useGo";
 
-// A pin pressed: its comment, answered and moved on right here. The model turns to it (plan/onshape-extension.md).
-export function Comment({ b, live, reload, c, onAll, onClose }: StripProps & { c: LiveComment; onAll: () => void; onClose: () => void }) {
-  const { links, error: lost, press } = useGo(b, live, c);
+// A comment in Onshape, answered and moved on right here (plan/onshape-extension.md): beside its pin, or in the strip with
+// an old copy of the extension or no pin. `turn`: the model turns to it. `onDraft`: something is being written.
+export function Comment({ b, live, reload, big, c, turn = true, onDraft, onAll, onClose }: Omit<StripProps, "query"> & { query?: string; c: LiveComment; turn?: boolean; onDraft?: (on: boolean) => void; onAll: () => void; onClose: () => void }) {
+  const { links, error: lost, press, view } = useGo(b, live, c, !turn);
   const [answer, setAnswer] = useState("");
   const [back, setBack] = useState<CommentStatus | null>(null); // a mentor sending it back writes why
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [picture, setPicture] = useState(false);
+  const writing = !!answer.trim() || !!why.trim();
+  useEffect(() => onDraft?.(writing), [onDraft, writing]);
   const me = live?.me ?? null;
   const author = !!me && c.authorId === me.id;
   const states = me ? allowedStatuses(c.state, { team: me.team, approver: me.approver, author }) : [];
@@ -60,7 +65,7 @@ export function Comment({ b, live, reload, c, onAll, onClose }: StripProps & { c
     <div
       className="space-y-2 border-b border-line p-3"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !answer.trim() && !why.trim()) onClose();
+        if (e.key === "Escape" && !picture && !answer.trim() && !why.trim()) onClose();
       }}
     >
       <div className="flex items-center gap-2 text-xs text-muted">
@@ -74,17 +79,18 @@ export function Comment({ b, live, reload, c, onAll, onClose }: StripProps & { c
         </span>
         <Close onClose={onClose} />
       </div>
-      <div className="max-h-[45vh] space-y-2 overflow-y-auto">
-        <p dir="auto" className="break-words whitespace-pre-wrap">
+      {/* Of the screen: this page is only as tall as the comment itself. */}
+      <div className="space-y-2 overflow-y-auto" style={{ maxHeight: Math.round(screen.availHeight * 0.5) }}>
+        <p dir="auto" className="text-base break-words whitespace-pre-wrap">
           <CommentText c={c} />
         </p>
         {c.snip?.url && (
-          <a href={c.snip.url} target="_blank" rel="noreferrer" title="Open the picture" className="block overflow-hidden rounded-md border border-line">
+          <button type="button" onClick={() => setPicture(true)} title="Open the picture" className="block w-full overflow-hidden rounded-md border border-line hover:border-accent/60">
             <SnipPicture src={c.snip.url} w={c.snip.w} h={c.snip.h} strokes={c.snip.strokes} />
-          </a>
+          </button>
         )}
         {c.thread.length > 0 && (
-          <ul className="space-y-1.5 border-s-2 border-line ps-2 text-xs">
+          <ul className="space-y-1.5 border-s-2 border-line ps-2 text-sm">
             {c.thread.map((r) => (
               <li key={r.id}>
                 <b translate="no" className="text-fg-2">
@@ -134,7 +140,7 @@ export function Comment({ b, live, reload, c, onAll, onClose }: StripProps & { c
         </div>
       ) : (
         <div className="flex gap-1.5">
-          <input dir="auto" value={answer} maxLength={2000} onChange={(e) => setAnswer(e.target.value)} onKeyDown={enter(reply)} placeholder="Reply" aria-label="Reply" className="input h-8 min-w-0 flex-1 text-xs" />
+          <input dir="auto" value={answer} maxLength={2000} onChange={(e) => setAnswer(e.target.value)} onKeyDown={enter(reply)} placeholder="Reply" aria-label="Reply" className="input h-9 min-w-0 flex-1" />
           {answer.trim() && (
             <button type="button" onClick={reply} disabled={busy} className="btn-primary h-8 px-2.5 text-xs active:scale-[0.98] disabled:opacity-60">
               {busy ? "Saving…" : "Send"}
@@ -142,10 +148,41 @@ export function Comment({ b, live, reload, c, onAll, onClose }: StripProps & { c
           )}
         </div>
       )}
+      {picture && c.snip && (
+        <BigSnip
+          big={big}
+          title={
+            <span translate="no" dir="auto" className="block truncate">
+              {c.body || "Snip"}
+            </span>
+          }
+          src={c.snip.url}
+          w={c.snip.w}
+          h={c.snip.h}
+          initial={c.snip.strokes.map((s, i) => ({ ...s, from: i }))}
+          me={me?.id ?? ""}
+          isAuthor={author}
+          saving={busy}
+          error={error}
+          onClose={() => setPicture(false)}
+          onConfirm={(lines) => {
+            const own = lines.filter((l) => l.by === me?.id).map(({ c: color, s, p }) => ({ c: color, s, p }));
+            const keep = lines.filter((l) => l.by !== me?.id && l.from !== undefined).map((l) => l.from!);
+            void run(() => saveReviewSnip(c.id, own, keep), () => setPicture(false));
+          }}
+        />
+      )}
       {error && <p className="text-xs text-bad">{error}</p>}
-      <button onClick={onAll} className="btn h-8 w-full justify-center text-xs active:scale-[0.98]">
-        All comments
-      </button>
+      <div className="flex gap-1.5">
+        {!turn && (
+          <button type="button" onClick={view} className="btn h-8 flex-1 justify-center text-xs active:scale-[0.98]" title="Turn the model to how it was when the comment was written">
+            Its view
+          </button>
+        )}
+        <button type="button" onClick={onAll} className="btn h-8 flex-1 justify-center text-xs active:scale-[0.98]">
+          All comments
+        </button>
+      </div>
     </div>
   );
 }

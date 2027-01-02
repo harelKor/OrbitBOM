@@ -117,10 +117,10 @@ async function partHere(b: Bridge, live: Live | null, c: Spot): Promise<{ picks:
 export type Spot = Pick<LiveComment, "partKey" | "model" | "anchors" | "pose" | "world" | "local">;
 
 // To a comment: the view it was written in, where this tab is that model, else in on its place from where the member
-// looks now; what it's linked to is picked. Gives what its links are now.
-export async function goTo(b: Bridge, live: Live | null, c: Spot): Promise<Here[]> {
+// looks now; what it's linked to is picked. With `stay` the camera isn't moved. Gives what its links are now.
+export async function goTo(b: Bridge, live: Live | null, c: Spot, stay = false): Promise<Here[]> {
   if (b.bridge < 2) return [];
-  const turn = (to: { view?: unknown; at?: V3; half?: number }) => b.ask("look", { to }).catch(() => null);
+  const turn = async (to: { view?: unknown; at?: V3; half?: number }) => stay ? null : b.ask("look", { to }).catch(() => null);
   const view = c.pose && sameFrame(live, b.place, c.model) ? cameraFor(c.pose) : null;
   // Turned at once: reading the part may take a second.
   if (view) void turn(view);

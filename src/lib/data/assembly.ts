@@ -2,11 +2,12 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, partHistory, parts, systems, type CotsLink, type StepCamera } from "@/db/schema";
+import { assemblyAsks, assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, partHistory, parts, systems, type CotsLink, type StepCamera } from "@/db/schema";
+import type { Ask } from "@/lib/assembly/asks";
 import { short, type StepGuide, type Words } from "@/lib/assembly/guide";
 import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
-import type { Worker } from "@/lib/assembly/working";
+import { firstName, type Worker } from "@/lib/assembly/working";
 import { whoIsOn } from "@/lib/assembly/workingSave";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { withCopies } from "@/lib/assembly/copies";
@@ -15,7 +16,7 @@ import { screwSize } from "@/lib/assembly/fastenerSize";
 import { siteOf } from "@/lib/cots";
 import { partKey } from "@/lib/model/assembly";
 import { robotModel } from "@/lib/model/build";
-import { fileBoxes } from "@/lib/model/spread";
+import { keptBoxes } from "@/lib/model/spread";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { releasedQuantity } from "@/lib/parts/released";
 import { imageUrl } from "@/lib/storage/r2";
@@ -50,6 +51,8 @@ export type AssemblyStep = {
   imageKey: string | null;
   imageUrl: string | null;
   guide?: StepGuide | null; // its pictures, with their links
+  next?: StepGuide; // the same drawn again by Claude, waiting for CAD; only with `drafts`
+  redrawn?: boolean; // `guide` is those new pictures (view.ts withNext): only CAD sees them so
   tick: { by: string | null; at: string } | null;
   working?: Worker; // who is building it now ("I'm on it"); only when asked for
   draft?: boolean; // Claude's, not approved yet: only CAD sees it
@@ -69,6 +72,8 @@ export type AssemblyData = {
   // What the parts' stock and amounts are now, in a word (with `stock` only): an open page compares it with
   // the server's (stockWord, components/assembly/useOthersTicks.ts).
   stockWord?: string;
+  // What builders asked about the steps' pictures ("?"), by step; only when asked for, like `working`.
+  asks?: Record<string, Ask[]>;
 };
 export type AssemblySub = { systemId: string; code: string; name: string };
 
@@ -173,9 +178,7 @@ export function stockWord(robotId: string): Promise<string> {
   });
 }
 
-// The screws that share a 3D key, told apart by the size of their mesh. Those sizes never change under a
-// file's name, so this server reads each file's once.
-const sizeMemo = new Map<string, ReturnType<typeof fileBoxes>>();
+// The screws that share a 3D key, told apart by the size of their mesh.
 async function loadCopyParts(robotId: string, list: AssemblyPart[]): Promise<Record<string, string> | null> {
   const shared = sharedKeys(list.filter((p) => screwSize(p.name)));
   if (!shared.size) return null;
@@ -184,19 +187,8 @@ async function loadCopyParts(robotId: string, list: AssemblyPart[]): Promise<Rec
   const { placements } = withCopies(model);
   const keys = new Set([...shared.values()].map((rows) => rows[0].key));
   const used = [...new Set(placements.flatMap((p) => (keys.has(p.k) ? [p.s] : [])))];
-  const boxes = new Map<number, Awaited<ReturnType<typeof fileBoxes>>>();
-  for (let i = 0; i < used.length; i += 8)
-    await Promise.all(
-      used.slice(i, i + 8).map(async (s) => {
-        const file = model.keys[s];
-        const read = sizeMemo.get(file) ?? fileBoxes(file);
-        sizeMemo.set(file, read);
-        const got = await read.catch(() => null);
-        if (!got) sizeMemo.delete(file);
-        boxes.set(s, got);
-      }),
-    );
-  while (sizeMemo.size > 500) sizeMemo.delete(sizeMemo.keys().next().value!);
+  const boxes = new Map<number, Awaited<ReturnType<typeof keptBoxes>>>();
+  for (let i = 0; i < used.length; i += 8) await Promise.all(used.slice(i, i + 8).map(async (s) => boxes.set(s, await keptBoxes(model.keys[s]))));
   return copyParts(shared, placements, model.groups, (s, key) => {
     const b = boxes.get(s)?.[key.slice(key.lastIndexOf(":") + 1)];
     return b ? [0, 1, 2].map((i) => (b[i + 3] - b[i]) * 1000) : null;
@@ -233,7 +225,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
   const sysRows = await db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name));
   const ids = sysRows.map((s) => s.id);
   if (!ids.length) return { systems: [], parts: [], subs: [], subItems: [], steps: [] };
-  const [partRows, subRows, memberRows, stepRows, stock, on] = await Promise.all([
+  const [partRows, subRows, memberRows, stepRows, stock, on, askRows] = await Promise.all([
     db
       .select({
         id: parts.id,
@@ -264,7 +256,18 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       .orderBy(asc(assemblySteps.position), asc(assemblySteps.createdAt)),
     withStock ? loadStock(ids) : null,
     working ? whoIsOn(robotId) : null,
+    working
+      ? db
+          .select({ step: assemblyAsks.stepId, shot: assemblyAsks.shotId, kind: assemblyAsks.kind, member: assemblyAsks.memberId, name: members.name })
+          .from(assemblyAsks)
+          .innerJoin(assemblySteps, eq(assemblySteps.id, assemblyAsks.stepId))
+          .leftJoin(members, eq(members.id, assemblyAsks.memberId))
+          .where(and(isNull(assemblyAsks.closedAt), or(inArray(assemblySteps.systemId, ids), eq(assemblySteps.robotId, robotId))))
+          .orderBy(asc(assemblyAsks.at))
+      : null,
   ]);
+  const asks: Record<string, Ask[]> = {};
+  for (const a of askRows ?? []) (asks[a.step] ??= []).push({ shot: a.shot, kind: a.kind, member: a.member, by: a.name && firstName(a.name) });
   const amounts = withStock ? await amountsSince(ids, stepRows.flatMap((r) => r.tickAt ?? [])) : null;
   // A membership counts only while its sub-assembly is there.
   const codes = new Set(subRows.map((r) => `${r.systemId}|${r.code}`));
@@ -304,6 +307,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       imageKey: s.imageKey,
       imageUrl: s.imageKey ? await imageUrl(s.imageKey) : null,
       guide: s.guide && (await withLinks(s.guide)),
+      ...(drafts && s.nextGuide && { next: await withLinks(s.nextGuide) }),
       tick: tickAt ? { by: tickBy, at: tickAt.toISOString() } : null,
       ...(on?.has(s.id) && { working: on.get(s.id) }),
       draft: s.draft,
@@ -314,6 +318,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
   const all: AssemblyData = {
     ...(copyPart && { copyPart }),
     ...(stock && { stockWord: stock.word }),
+    ...(askRows && { asks }),
     systems: sysRows,
     parts: partsOut,
     subs: subRows.map((r) => ({ systemId: r.systemId, code: r.code, name: r.name })),

@@ -72,6 +72,7 @@ export type BuildView = {
   ai: string;
   printer: string; // its name
   bytes: number;
+  file: "3mf" | "zip"; // a Bambu Studio project, or the Markforged's plates for Eiger
   note: string | null;
   plates: BuildPlate[];
   parts: { id: string; name: string; quantity: number; special: string; why: string; out?: string }[];

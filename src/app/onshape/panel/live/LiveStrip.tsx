@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { initials } from "@/components/ui/Avatar";
-import type { Picked, PinMark, Place } from "@/lib/panel/bridge";
-import { diameterIn, holeNote, oddHoles, type OddHole } from "@/lib/panel/holes";
-import { followOpen, rowsFor, type Live, type LiveRow } from "@/lib/panel/live";
+import { BRIDGE, type Picked, type PinMark, type Place } from "@/lib/panel/bridge";
+import { diameterIn, holeNote } from "@/lib/panel/holes";
+import { followOpen, rowsFor, type Live, type LiveComment, type LiveRow } from "@/lib/panel/live";
 import { Close } from "./Close";
 import { Comment } from "./comments/Comment";
 import { PartComments } from "./comments/PartComments";
@@ -15,6 +15,7 @@ import { RobotLine } from "./robot/RobotLine";
 import type { StripProps } from "./strip";
 import { Tools } from "./Tools";
 import { useBridge, type Bridge } from "./useBridge";
+import { useCheckHoles, type Checked } from "./useCheckHoles";
 
 const REFRESH_MS = 30_000;
 type Answer = { for: string; live: Live | null; signedOut?: boolean; failed?: boolean };
@@ -84,6 +85,7 @@ function useOpenParts({ bridge, place, again, ask }: Bridge, live: Live | null, 
   return useMemo(() => (live && open && open.eid === place?.eid ? followOpen(live, open.parts) : live), [live, open, place?.eid]);
 }
 
+const pinned = (c: LiveComment) => !!(c.partKey || c.world);
 const round = (n: number) => String(Math.round(n * 1000) / 1000);
 const BUSY: Record<NonNullable<LiveRow["busy"]>["kind"], (b: NonNullable<LiveRow["busy"]>) => string> = {
   making: (b) => `In ${b.where} now${b.n ? `, ${b.n} made` : ""}. A change here means making it again.`,
@@ -93,23 +95,34 @@ const BUSY: Record<NonNullable<LiveRow["busy"]>["kind"], (b: NonNullable<LiveRow
 
 export function LiveStrip() {
   const b = useBridge();
-  const { place, items, measure, pin, again, tell, ask } = b;
+  const { place, items, measure, pin, again, popped, tell, ask } = b;
+  const beside = b.bridge >= 3; // a comment opens beside its pin
   const { answer, reload } = useLive(place, again);
   const one = items.length === 1 && items[0].kind !== "other" ? items[0] : null;
   const live = useOpenParts(b, answer?.live ?? null, one?.key ?? null);
   const [writing, setWriting] = useState<{ on: Picked | null } | null>(null);
   const [neighbours, setNeighbours] = useState(false);
   const [openComment, setOpenComment] = useState<string | null>(null);
+  const [turn, setTurn] = useState(false); // the model turns to it: opened from a list
   const [holes, setHoles] = useState<Checked | null>(null);
   const [listing, setListing] = useState(false); // the holes' list over the picked part
+  const [big, setBig] = useState(false); // a picture is open
+  const checked = (c: Checked) => {
+    setHoles(c);
+    setListing(true);
+    setOpenComment(null);
+  };
+  const check = useCheckHoles(ask, checked);
 
-  // A pin pressed opens its comment; picking something else closes it.
+  // A pin pressed opens its comment, pressed again it closes; so does picking something else (beside its pin, the
+  // comment's own frame does that).
   const [seenPin, setSeenPin] = useState(pin);
   if (pin !== seenPin) {
     setSeenPin(pin);
     const hole = !!pin?.id.startsWith("hole:");
     setListing(hole);
-    setOpenComment(pin && !hole ? pin.id : null);
+    setOpenComment(pin && !hole && !(beside && pin.id === openComment) ? pin.id : null);
+    setTurn(!beside);
   }
   const pickedNow = one ? `${one.key} ${one.world?.join()}` : "";
   const [seenPick, setSeenPick] = useState(pickedNow);
@@ -118,7 +131,7 @@ export function LiveStrip() {
     if (pickedNow) {
       // An open comment picks its own part or edge: that keeps it open.
       const c = live?.comments.find((x) => x.id === openComment);
-      if (!c || (c.partKey !== one?.key && !c.anchors.some((a) => a.key === one?.key))) setOpenComment(null);
+      if (!c || (!(beside && pinned(c)) && c.partKey !== one?.key && !c.anchors.some((a) => a.key === one?.key))) setOpenComment(null);
       setListing(false);
     }
   }
@@ -140,17 +153,18 @@ export function LiveStrip() {
     if (b.key?.key === "KeyM" && live?.robot && !writing) setWriting({ on: one });
   }
 
-  // The frame is exactly as big as what's in it.
+  // The frame is exactly as big as what's in it; for a picture, nearly the whole screen.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
     if (!el || !place) return;
+    if (big) return tell({ type: "size", w: 1e5, h: 1e5, full: true });
     const send = () => tell({ type: "size", w: Math.ceil(el.offsetWidth), h: Math.ceil(el.offsetHeight) });
     const watch = new ResizeObserver(send);
     watch.observe(el);
     send();
     return () => watch.disconnect();
-  }, [tell, place]);
+  }, [tell, place, big]);
 
   useEffect(() => {
     tell({ type: "marks", marks: Object.entries(live?.rows ?? {}).flatMap(([key, rows]) => (rows[0].color ? [{ key, color: rows[0].color }] : [])) });
@@ -158,7 +172,7 @@ export function LiveStrip() {
   const pins = useMemo<PinMark[]>(
     () => [
       ...(live?.comments ?? [])
-        .filter((c) => c.partKey || c.world)
+        .filter(pinned)
         .map((c) => ({ id: c.id, key: c.partKey, world: c.world, local: c.local, text: initials(c.author ?? "?"), color: c.color })),
       ...(holes?.odd ?? []).flatMap((h, i) => h.at.map((at, k) => ({ id: `hole:${i}:${k}`, key: place ? `${place.did}:${place.eid}:${h.partId}` : null, world: null, local: at, text: `Ø${round(h.d)}`, color: "#b45309" }))),
     ],
@@ -169,47 +183,59 @@ export function LiveStrip() {
   const query = place ? new URLSearchParams({ server: place.server, documentId: place.did, workspaceOrVersion: place.wvm === "v" ? "v" : "w", workspaceOrVersionId: place.wvmid, elementId: place.eid, ...(place.kind === "partstudio" ? { kind: "partstudio" } : {}) }).toString() : "";
   const home = () => tell({ type: "open", path: `/onshape/panel?${query}` });
   const owner = live?.robot ? (live.link?.systemId ? `systemId=${live.link.systemId}` : `robotId=${live.robot.id}`) : null;
-  const allComments = () => tell({ type: "open", path: `/onshape/panel/comments?${query}&${owner}${live?.link?.model === "basepart" ? "&model=basepart" : ""}` });
+  const allCommentsAt = `/onshape/panel/comments?${query}&${owner}${live?.link?.model === "basepart" ? "&model=basepart" : ""}`;
+
+  const comment = openComment ? live?.comments.find((c) => c.id === openComment) : undefined;
+  const there = beside && !!comment && pinned(comment);
+  useEffect(() => {
+    if (beside) tell({ type: "pop", data: there && live ? { c: comment!, live, query, all: allCommentsAt, turn } : null });
+  }, [beside, there, comment, live, query, allCommentsAt, turn, tell]);
+  const [seenPopped, setSeenPopped] = useState(popped);
+  if (popped !== seenPopped) {
+    setSeenPopped(popped);
+    setOpenComment(null);
+  }
 
   if (!place || place.kind === "other") return null;
-  const checked = (c: Checked) => {
-    setHoles(c);
-    setListing(true);
-    setOpenComment(null);
-  };
-  const comment = openComment ? live?.comments.find((c) => c.id === openComment) : undefined;
   const d = one ? diameterIn(measure) : null;
   const rows = one?.key && live ? rowsFor(live, one.key, one.name) : [];
 
-  const strip: StripProps = { b, live, query, reload };
+  const openFromList = (id: string) => {
+    setOpenComment(id);
+    setTurn(true);
+  };
+  const strip: StripProps = { b, live, query, reload, big: setBig };
   const wholeRobot = live?.link?.model === "final" && !live.link.systemId;
   // Opens a page of the panel on this tab. The window's own pages are found in Tools.
   const openPage = (page: string) => tell({ type: "open", path: `/onshape/panel/${page}?${query}${owner ? `&${owner}` : ""}${live?.link?.model === "basepart" ? "&model=basepart" : ""}` });
 
   return (
-    <div ref={box} className="w-85 bg-surface text-sm text-fg" data-onshape-panel>
+    <div ref={box} className={`${(writing && live?.robot) || (comment && !there) ? "w-130" : "w-85"} bg-surface text-sm text-fg`} data-onshape-panel>
       <Neighbours {...strip} open={neighbours} onClose={() => setNeighbours(false)} />
       {writing && live?.robot ? (
         <Write {...strip} live={live} picked={writing.on} onClose={() => setWriting(null)} />
-      ) : comment ? (
-        <Comment {...strip} c={comment} onAll={allComments} onClose={() => setOpenComment(null)} />
+      ) : comment && !there ? (
+        <Comment {...strip} c={comment} onAll={() => tell({ type: "open", path: allCommentsAt })} onClose={() => setOpenComment(null)} />
       ) : holes && (listing || !one) ? (
         <Holes checked={holes} onClose={() => setHoles(null)} />
       ) : one && (rows.length > 0 || d !== null || live?.robot) ? (
         <div className="space-y-2 border-b border-line p-3">
           {rows.length > 0 ? <PartLines rows={rows} /> : live?.robot && one.key && <p className="text-muted">Not in {live.robot.label ?? live.robot.name}&apos;s BOM.</p>}
           {d !== null && <HoleLine d={d} />}
-          {live?.robot && one.key && <PartComments list={live.comments.filter((c) => c.partKey === one.key)} onOpen={setOpenComment} onWrite={() => setWriting({ on: one })} />}
+          {live?.robot && one.key && <PartComments list={live.comments.filter((c) => c.partKey === one.key)} onOpen={openFromList} onWrite={() => setWriting({ on: one })} />}
         </div>
       ) : null}
-      {b.bridge >= 2 && !writing && !comment && (wholeRobot ? <RobotLine {...strip} /> : <LinksLine {...strip} />)}
-      {b.bridge === 1 && (
+      {b.bridge >= 2 && !writing && (!comment || there) && (wholeRobot ? <RobotLine {...strip} /> : <LinksLine {...strip} />)}
+      {b.bridge > 0 && b.bridge < BRIDGE && (
         <p className="border-b border-line px-3 py-2 text-xs">
           A new copy of this extension is out.{" "}
           <a href="/extension" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
             Get it
           </a>
         </p>
+      )}
+      {(check.at !== null || check.failed) && (
+        <p className={`border-b border-line px-3 py-2 text-xs tabular-nums ${check.failed ? "text-bad" : "text-muted"}`}>{check.failed ? "Couldn't read the holes. Try again." : check.at ? `Checking holes, part ${check.at}…` : "Checking holes…"}</p>
       )}
       <div className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1.5">
         <button onClick={home} className="min-w-0 flex-1 truncate text-start font-semibold text-accent hover:underline" title="Open OrbitParts here (Alt+O)">
@@ -225,13 +251,12 @@ export function LiveStrip() {
           )}
           {answer?.failed && <span className="font-normal text-muted"> · not answering</span>}
         </button>
-        {place.kind === "partstudio" && <CheckHoles only={one?.key ? one.key.slice(one.key.lastIndexOf(":") + 1) : null} ask={ask} onDone={checked} />}
         {live?.robot && !writing && (
           <button onClick={() => setWriting({ on: one })} className="btn h-8 shrink-0 px-2.5 text-xs active:scale-[0.98]" title="Write a comment (Alt+M)">
             Comment
           </button>
         )}
-        {b.bridge >= 2 && !answer?.signedOut && <Tools live={live} wholeRobot={wholeRobot} neighbours={neighbours} onNeighbours={() => setNeighbours((x) => !x)} onPage={openPage} />}
+        {b.bridge >= 1 && !answer?.signedOut && <Tools full={b.bridge >= 2} holes={place.kind === "partstudio" ? { one: !!one?.key, run: () => void check.run(one?.key ? one.key.slice(one.key.lastIndexOf(":") + 1) : null) } : null} live={live} wholeRobot={wholeRobot} neighbours={neighbours} onNeighbours={() => setNeighbours((x) => !x)} onPage={openPage} />}
       </div>
     </div>
   );
@@ -284,44 +309,6 @@ function HoleLine({ d }: { d: number }) {
         </p>
       ))}
     </div>
-  );
-}
-
-type Checked = { seen: number; parts: number; odd: (OddHole & { name: string })[]; unread: string[] };
-
-// Every hole of the picked part, or of all the tab's parts: one after the other, as Onshape takes a few seconds for
-// a part with many faces. Read through the member's own Onshape page, so none of the team's yearly calls.
-function CheckHoles({ only, ask, onDone }: { only: string | null; ask: ReturnType<typeof useBridge>["ask"]; onDone: (c: Checked) => void }) {
-  const [at, setAt] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  async function run() {
-    setFailed(false);
-    setAt("…");
-    try {
-      const all = await ask("parts");
-      const list = only && all.some((p) => p.partId === only) ? all.filter((p) => p.partId === only) : all;
-      const out: Checked = { seen: 0, parts: list.length, odd: [], unread: [] };
-      for (const [i, p] of list.entries()) {
-        setAt(`${i + 1} of ${list.length}`);
-        const body = await ask("body", { partId: p.partId }).catch(() => null);
-        if (!body) {
-          out.unread.push(p.name);
-          continue;
-        }
-        const r = oddHoles(body);
-        out.seen += r.seen;
-        out.odd.push(...r.odd.map((h) => ({ ...h, name: p.name })));
-      }
-      onDone(out);
-    } catch {
-      setFailed(true);
-    }
-    setAt(null);
-  }
-  return (
-    <button onClick={run} disabled={at !== null} className="btn h-8 shrink-0 px-2.5 text-xs tabular-nums active:scale-[0.98] disabled:opacity-60" title="Finds holes that are nearly, but not quite, one of the team's sizes">
-      {at ? `Checking ${at}` : failed ? "Try the holes again" : only ? "Check its holes" : "Check holes"}
-    </button>
   );
 }
 

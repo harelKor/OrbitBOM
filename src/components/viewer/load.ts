@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { acceleratedRaycast, MeshBVH, type SerializedBVH } from "three-mesh-bvh";
 import type { Shape, WorkerJob, WorkerReply } from "./meshWorker";
 import type { Looks } from "./paint";
-import { PLAIN } from "./paint";
+import { paintAttribute, paintedGeometry, PLAIN } from "./paint";
 import type { Stage } from "./stage";
 import type { PartMesh, ViewerModel } from "./types";
 
@@ -103,7 +103,7 @@ export function loadModel(
 
   const draw = (s: number, shapes: Shape[]) => {
     const own: THREE.BufferGeometry[] = [];
-    const shapeOf = new Map<string, { geometry: THREE.BufferGeometry; edges: Float32Array; look?: Shape["appearance"] }>();
+    const shapeOf = new Map<string, { geometry: THREE.BufferGeometry; edges: Float32Array; look?: Shape["appearance"]; paint?: THREE.BufferAttribute }>();
     for (const sh of shapes) {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(sh.positions, 3));
@@ -112,7 +112,7 @@ export function loadModel(
       g.boundsTree = MeshBVH.deserialize({ version: 1, roots: sh.bvh, index: sh.index, indirectBuffer: null } as SerializedBVH, g, { setIndex: false }) // version: 1 is the current format; the types leave it out;
       geometries.push(g);
       own.push(g);
-      shapeOf.set(sh.partId, { geometry: g, edges: sh.edges, look: sh.appearance });
+      shapeOf.set(sh.partId, { geometry: g, edges: sh.edges, look: sh.appearance, paint: sh.paint && paintAttribute(sh.positions.length / 3, sh.paint) });
     }
     geometriesOf.set(s, own);
     const from = meshes.length;
@@ -120,7 +120,11 @@ export function loadModel(
     for (const { partId, g, items } of byStudio.get(s)?.values() ?? []) {
       const shape = shapeOf.get(partId);
       if (!shape) continue;
-      const { geometry, edges, look } = shape;
+      const { edges, look, paint } = shape;
+      // A part with painted faces keeps numbers per copy on its geometry, so each mesh has one of its own over
+      // the same buffers.
+      const geometry = paint ? paintedGeometry(shape.geometry, paint, items.length) : shape.geometry;
+      if (paint) geometries.push(geometry);
       const mesh = new THREE.InstancedMesh(geometry, looks.material, items.length);
       items.forEach((p, i) => {
         const t = p.t;
@@ -144,7 +148,7 @@ export function loadModel(
         mesh.add(segs);
       }
       root.add(mesh);
-      meshes.push({ mesh, keys: items.map((p) => p.k), g, look, ...(items.some((p) => p.b !== undefined) ? { bodies: items.map((p) => p.b ?? -1) } : {}) });
+      meshes.push({ mesh, keys: items.map((p) => p.k), g, look, ...(paint && { paint: true }), ...(items.some((p) => p.b !== undefined) ? { bodies: items.map((p) => p.b ?? -1) } : {}) });
     }
     root.updateMatrixWorld(true);
     if (meshes.length > from) on.added(from);

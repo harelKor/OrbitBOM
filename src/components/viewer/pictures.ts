@@ -171,6 +171,16 @@ function createPainter() {
       const faces = new THREE.BufferGeometry();
       faces.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
       faces.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      if (m.paint) {
+        // Its painted faces in their own colour, the rest in the part's (the material is white then).
+        const c = m.appearance ? srgb(m.appearance.color) : new THREE.Color(PLAIN);
+        const a = new Float32Array(m.positions.length).map((_, i) => [c.r, c.g, c.b][i % 3]);
+        for (const p of m.paint) {
+          const d = srgb(p.color);
+          for (let v = p.from; v < p.from + p.count; v++) a.set([d.r, d.g, d.b], v * 3);
+        }
+        faces.setAttribute("color", new THREE.BufferAttribute(a, 3));
+      }
       faces.computeVertexNormals();
       const edges = new THREE.BufferGeometry();
       edges.setAttribute("position", new THREE.BufferAttribute(edgePositions(m.positions, m.indices), 3));
@@ -181,12 +191,12 @@ function createPainter() {
   };
   const materials = new Map<string, THREE.Material>();
   const materialOf = (m: Mesh) => {
-    const color = m.appearance ? srgb(m.appearance.color) : new THREE.Color(PLAIN);
+    const color = m.paint ? new THREE.Color(1, 1, 1) : m.appearance ? srgb(m.appearance.color) : new THREE.Color(PLAIN);
     const opacity = m.appearance?.opacity ?? 1;
-    const key = `${color.getHexString()}:${opacity}`;
+    const key = `${color.getHexString()}:${opacity}:${m.paint ? 1 : 0}`;
     let mat = materials.get(key);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.1, transparent: opacity < 1, opacity, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      mat = new THREE.MeshStandardMaterial({ color, vertexColors: !!m.paint, roughness: 0.55, metalness: 0.1, transparent: opacity < 1, opacity, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       materials.set(key, mat);
     }
     return mat;

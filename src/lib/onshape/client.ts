@@ -279,6 +279,8 @@ async function extraCalls(day: string): Promise<number> {
   const [row] = await db.select({ n: apiUsage.calls }).from(apiUsage).where(and(eq(apiUsage.day, day), eq(apiUsage.service, EXTRA)));
   return row?.n ?? 0;
 }
+// An admin allowed more today: a big job that waits for quiet days may use it.
+export const moreAllowedToday = async () => (await extraCalls(new Date().toISOString().slice(0, 10))) > 0;
 export async function allowMoreToday() {
   const { apiUsage } = schema;
   await db

@@ -1,4 +1,4 @@
-// How a part is printed beyond the plates window's own choices: settings of its own, areas inside it with other
+// How a part is printed beyond the team's usual settings: settings of its own, areas inside it with other
 // settings (more infill behind a pulley's teeth, more walls around a screw hole), places that get no supports,
 // and layer heights by height (Harel, 2027-01-01). Claude writes a plan as JSON (`planSchema`), and `cook` turns
 // it into the shapes Bambu Studio knows: modifiers, support blockers and height ranges. Pure.

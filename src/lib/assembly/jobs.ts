@@ -20,6 +20,8 @@ export type Job = {
 
 // Whether a system's steps are in jobs at all: without any it is shown as its sub-assemblies, as before.
 export const hasJobs = (book: Book, systemId: string) => book.steps({ systemId, sub: null }).some((s) => s.job);
+// What a link to a step asks for (?job=): its job, in a system that is in jobs.
+export const jobOf = (book: Book, place: Place, s: AssemblyStep): string | null => (place.systemId && !place.sub && hasJobs(book, place.systemId) ? (s.job?.en ?? "") : null);
 export const inJob = (s: AssemblyStep, job: string) => (s.job?.en ?? "") === job;
 
 // In an order they can be built in, each as near as can be to where its first step is written.

@@ -6,7 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 
 // On a system's or sub-assembly's whole view: moves what the mechanism moves, there and back, the way
 // Onshape's mates let it. Nothing when the CAD has no moving mate here.
-export function MoveIt({ tools }: { tools: SceneTools | null }) {
+export function MoveIt({ tools, className = "bottom-3" }: { tools: SceneTools | null; className?: string }) {
   const [mates, setMates] = useState<ReturnType<SceneTools["matesList"]>>([]);
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -42,7 +42,7 @@ export function MoveIt({ tools }: { tools: SceneTools | null }) {
   }, [playing, mates, tools]);
   if (!mates.length) return null;
   return (
-    <button className="btn absolute bottom-3 left-1/2 z-10 h-10 -translate-x-1/2 px-4 text-sm shadow-sm" onClick={() => setPlaying(true)} disabled={playing} title="See how it moves">
+    <button className={`btn absolute ${className} left-1/2 z-10 h-10 -translate-x-1/2 px-4 text-sm shadow-sm`} onClick={() => setPlaying(true)} disabled={playing} title="See how it moves">
       <Icon name="play" className="h-4 w-4" /> Move it
     </button>
   );

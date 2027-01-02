@@ -9,11 +9,12 @@ import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
+import { freeJobs } from "@/lib/assembly/free";
 import { copiesIn, holds, itemKey } from "@/lib/assembly/copies";
 import { asksToTakeBack, clock, nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
-import { hasJobs, inJob, nextJob, type Job } from "@/lib/assembly/jobs";
+import { hasJobs, inJob, jobOf, nextJob, type Job } from "@/lib/assembly/jobs";
 import type { Opens } from "@/lib/assembly/opens";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
@@ -21,8 +22,10 @@ import { nextRows } from "@/lib/assembly/working";
 import type { Live } from "@/lib/assembly/live";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
+import { StepNews, ToLook, useAsks, type Changes } from "./Asks";
 import { CopiedToLook, CopyGuideOffer } from "./CopyGuide";
 import { FetchButton } from "./FetchWindow";
+import { FreeButton } from "./FreeWindow";
 import { OnItButton, OnItName, useWorking, type Me } from "./OnIt";
 import { useKeptWork } from "./apart/kept";
 import { jobKey, JobName } from "./JobMap";
@@ -31,11 +34,13 @@ import type { ListTarget } from "./PartsList";
 import { Progress } from "./Progress";
 import { NextSteps, ReadySummary } from "./ReadyLine";
 import { usePictures } from "./ShotStage";
+import { ReaderStage, useReader } from "./Reader";
 import { StepCard } from "./StepCard";
 import { StepDots } from "./StepDots";
 import type { EditorTarget } from "./StepEditor";
 import { useWakeLock } from "./useWakeLock";
 
+const NO_ASKS: never[] = [];
 const cardOf = (id: string) => document.getElementById(`step-${id}`);
 
 const PartsList = lazy(() => import("./PartsList").then((m) => ({ default: m.PartsList })));
@@ -60,6 +65,7 @@ export function Steps({
   place,
   jobs,
   job,
+  reads,
   model,
   onReload,
   canEdit,
@@ -68,6 +74,8 @@ export function Steps({
   jump,
   me,
   offer,
+  changes,
+  onLooked,
 }: {
   robotId: string;
   robotName: string;
@@ -81,14 +89,17 @@ export function Steps({
   place: Place;
   jobs: Job[]; // the system's (lib/assembly/jobs.ts)
   job: string | null; // only that job's steps of the system; null: all
+  reads: boolean; // the steps are read beside one 3D that stays (Reader.tsx)
   model: ViewerModel | null | undefined;
   onReload?: () => void; // set when the model couldn't be fetched
   canEdit: boolean;
   canTick: boolean;
   onOpen: (p: Place | null, stepId?: string, job?: string | null) => void;
-  jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
+  jump: { key: string; n: number; step?: string } | null; // a part tapped in the whole view: go to that step, else its next one
   me?: Me;
   offer?: GuideOffer; // the pair's other robot has steps for this place, and it has none
+  changes: Changes; // what CAD changed since the pictures, by step; for who writes steps
+  onLooked: () => void; // one was looked at: ask again
 }) {
   const lang = useLang();
   // A move shows at once, and only the last order of a quick row of presses is sent (AU-10).
@@ -172,23 +183,37 @@ export function Steps({
   const [finished] = useState(() => new Set(list.filter((s) => !s.draft && book.done(s)).map((s) => s.id)));
   const [showFinished, setShowFinished] = useState(false);
   const [active, setActive] = useState<string | null>(null); // the step whose picture is live
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set()); // every step is closed at first (Harel, 2026-12-26)
+  // Every step is closed at first (Harel, 2026-12-26); in the reader those still to do are open, as the 3D isn't in them.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(reads ? list.filter((s) => !finished.has(s.id)).map((s) => s.id) : []));
+  const cards = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null); // the reader's 3D
+  const reader = useReader(cards, stage, reads);
+  // A system with jobs is read a job at a time: its own page is the overview, and a step there opens its job.
+  const overview = !reads && !!place.systemId && hasJobs(book, place.systemId);
+  const { go: goReading, top: readingTop } = reader;
   useWakeLock(open.size > 0);
   // To a step's card. The address keeps it (#step-<id>), so a reload or a sent link opens it.
   const show = useCallback(
     (id: string) => {
+      const inJobs = overview && column.find((s) => s.id === id);
+      if (inJobs) {
+        // Back comes to the overview, not to the link that led on from it.
+        const { pathname, search } = window.location;
+        window.history.replaceState(null, "", `${pathname}${search}`);
+        return onOpen(place, id, inJobs.job?.en ?? "");
+      }
       if (finished.has(id)) setShowFinished(true);
       setOpen((o) => new Set(o).add(id));
       const { pathname, search } = window.location;
       window.history.replaceState(null, "", `${pathname}${search}#step-${id}`);
-      setTimeout(() => cardOf(id)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+      setTimeout(() => (reads ? goReading(id) : cardOf(id)?.scrollIntoView({ block: "start", behavior: "smooth" })), 50);
     },
-    [finished],
+    [finished, overview, column, onOpen, place, reads, goReading],
   );
   // The picture nearest the middle goes live once the scrolling rests: starting a 3D view for each one
   // that passes would make a phone stutter.
-  const cards = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (reads) return;
     let rest: ReturnType<typeof setTimeout> | undefined;
     const pick = () => {
       const h = window.innerHeight;
@@ -216,7 +241,7 @@ export function Steps({
       window.removeEventListener("resize", later);
       grown.disconnect();
     };
-  }, [list.length, showFinished]);
+  }, [list.length, showFinished, reads]);
   // The step to go on with, and whether it's off screen.
   const todo = list.filter((s) => !s.draft && !finished.has(s.id) && !isDone(s));
   const mineOn = (s: AssemblyStep) => !!me && working.on(s)?.id === me.id;
@@ -227,7 +252,7 @@ export function Steps({
     const check = () => {
       const r = cardOf(next)?.getBoundingClientRect();
       // Down only once the reader has scrolled away (not for the next step just under the 3D).
-      setAway(!r ? null : r.bottom < 80 ? "up" : r.top > window.innerHeight - 80 && window.scrollY > 200 ? "down" : null);
+      setAway(!r ? null : r.bottom < (reads ? readingTop() : 80) ? "up" : r.top > window.innerHeight - 80 && window.scrollY > 200 ? "down" : null);
     };
     const first = requestAnimationFrame(check);
     window.addEventListener("scroll", check, { passive: true });
@@ -235,9 +260,10 @@ export function Steps({
       cancelAnimationFrame(first);
       window.removeEventListener("scroll", check);
     };
-  }, [next]);
+  }, [next, reads, readingTop]);
   // A column's drafts with those of the sub-assemblies it opens.
   const draftIds = list.flatMap((s) => [...(s.draft ? [s.id] : []), ...(s.kind === "sub" && s.systemId && s.subRef ? book.steps({ systemId: s.systemId, sub: s.subRef }).flatMap((x) => (x.draft ? [x.id] : [])) : [])]);
+  const asks = useAsks(robotId, onLooked);
   const [approving, setApproving] = useState(false);
   const approve = async (ids: string[], next?: string) => {
     setApproving(true);
@@ -265,6 +291,11 @@ export function Steps({
   useEffect(() => {
     if (!jump || jump.n === jumped.current) return;
     jumped.current = jump.n;
+    const at = jump.step;
+    if (at) {
+      const t = setTimeout(() => show(at), 0);
+      return () => clearTimeout(t);
+    }
     const has = list.filter((s) => wholeKeys(book, s).some((i) => holds(i, jump.key)));
     const target = has.find((s) => !isDone(s)) ?? has[0];
     // In another job of the system.
@@ -280,7 +311,7 @@ export function Steps({
     return () => clearTimeout(t);
   });
   // A step named in the summary: here, or in a place under this one.
-  const goTo = (p: Place, id: string) => (placeKey(p) === placeKey(place) && list.some((s) => s.id === id) ? show(id) : onOpen(p, id));
+  const goTo = (p: Place, id: string) => (placeKey(p) === placeKey(place) && list.some((s) => s.id === id) ? show(id) : onOpen(p, id, jobOf(book, p, book.stepById.get(id)!)));
 
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
@@ -357,6 +388,18 @@ export function Steps({
   const now = ready.known ? ready.place(place).now.filter(inView) : [];
   const soon = ready.known ? ready.place(place).soon.filter(inView) : [];
   const rows = nextRows(now, working.who, me?.id ?? null, soon);
+  // One job to take, for whoever has nothing to do (not on a job's or a sub-assembly's own page).
+  const free = canTick && me && job === null && !place.sub && !rows.some((r) => r.worker?.id === me.id) && (
+    <FreeButton
+      book={book}
+      place={place}
+      jobs={freeJobs(book, rows, working.who)}
+      onTake={(p, s) => {
+        void working.press(s);
+        goTo(p, s.id);
+      }}
+    />
+  );
   const fetch = canTick && <FetchButton book={book} data={data} ready={ready} first={rows.filter((r) => !r.worker || r.worker.id === me?.id)} all={[...now, ...soon].filter((x) => !others(x.step))} />;
   // A job that's built leads on to one that waited for it.
   const here = jobs.find((j) => j.key === jobKey(place, job));
@@ -380,7 +423,15 @@ export function Steps({
         model={model}
         copies={copies}
         onReload={onReload}
-        open={open.has(s.id)}
+        open={!overview && open.has(s.id)}
+        reading={reads ? { at: reader.spot?.id === s.id ? reader.spot.at : -1, onPick: (at) => goReading(s.id, at) } : undefined}
+        ask={{
+          asks: data.asks?.[s.id] ?? NO_ASKS,
+          me: me?.id,
+          ...(canTick && me && !s.draft && !s.redrawn && { onAsk: (shot, kind) => asks.ask(s.id, shot, kind) }),
+          ...(canEdit && !s.redrawn && { onFixed: (shot) => asks.fixed(s.id, shot) }),
+        }}
+        news={canEdit && !s.draft && <StepNews step={s} asks={data.asks?.[s.id] ?? NO_ASKS} changes={changes[s.id]} busy={asks.busy} onPictures={(what) => asks.pictures(s.id, what)} onRight={() => void asks.stillRight(s.id)} />}
         onFold={() => (open.has(s.id) ? setOpen((o) => new Set([...o].filter((id) => id !== s.id))) : show(s.id))}
         live={!editor && !apart && !pictures && active === s.id}
         onLive={() => {
@@ -475,21 +526,45 @@ export function Steps({
         </div>
       )}
 
-      <div ref={cards} className="space-y-4 pb-[25vh]">
+      {canEdit && <ToLook book={book} data={data} place={place} changes={changes} onGo={goTo} onOpen={onOpen} />}
+
+      <StepDots dots={list.map((s) => ({ id: s.id, n: column.indexOf(s) + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} reading={reads ? (reader.spot?.id ?? null) : undefined} />
+      <div className={reads ? "@container" : ""}>
+      <div className={reads ? "gap-4 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_23rem] @5xl:grid-cols-[minmax(0,1fr)_27rem] @7xl:grid-cols-[minmax(0,1fr)_31rem]" : ""}>
+      {reads && (
+        <ReaderStage
+          book={book}
+          data={data}
+          ready={ready}
+          place={place}
+          list={column}
+          steps={list}
+          model={model}
+          reader={reader}
+          stage={stage}
+          robotId={canEdit ? robotId : null}
+          canWork={canTick}
+          isDone={isDone}
+          pictures={pictures}
+          asleep={!!editor || apart}
+          onLive={playIn3D}
+          onReload={onReload}
+        />
+      )}
+      <div ref={cards} className="min-w-0 space-y-4 pb-[25vh]">
         {/* With a build map at the side, that says it. */}
         {!mapped && <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setListOf({ filter: "missing" })} />}
         {!list.length && canEdit && offer && !place.sub && <CopyGuideOffer robotId={robotId} systemId={place.systemId} offer={offer} />}
         {!list.length && !(canEdit && offer && !place.sub) && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? sys ? "No steps yet. Take it apart in 3D, or edit steps to write the first one." : "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
         {job === null ? (
-          <NextSteps book={book} place={place} rows={rows} me={me?.id} onGo={goTo}>
+          <NextSteps book={book} place={place} rows={rows} me={me?.id} onGo={goTo} free={free}>
             {fetch}
           </NextSteps>
         ) : (
           rows.length > 0 && fetch
         )}
         <OpensList opens={opens} />
-        <div className="relative flex flex-col gap-3">
-          <StepDots dots={list.map((s) => ({ id: s.id, n: column.indexOf(s) + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} />
+        <div className="flex flex-col gap-3">
           {early.length > 0 && (
             <section className="rounded-lg border border-line bg-surface">
               <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
@@ -533,8 +608,10 @@ export function Steps({
           </p>
         )}
       </div>
+      </div>
+      </div>
 
-      {away && next && !editor && (
+      {away && next && !editor && !reader.run && (
         <button onClick={() => show(next)} className="btn-primary fixed inset-x-0 bottom-4 z-30 mx-auto h-11 w-fit animate-pop px-4 shadow-lg active:scale-[0.98]">
           {away === "up" ? "↑" : "↓"} <span>{`Back to step ${column.findIndex((s) => s.id === next) + 1}`}</span>
         </button>

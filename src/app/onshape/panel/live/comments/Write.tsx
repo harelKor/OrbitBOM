@@ -8,8 +8,8 @@ import type { Live } from "@/lib/panel/live";
 import type { PanelVersion } from "@/lib/reviews/panelVersion";
 import { Close } from "../Close";
 import type { StripProps } from "../strip";
+import { BigSnip } from "./BigSnip";
 import { LinkChip } from "./Chip";
-import { Draw } from "./Draw";
 import { entityOfPick } from "./links";
 import { saveHere, whereOf } from "./save";
 import { takeShot, takeSnip, type Shot } from "./shot";
@@ -17,8 +17,9 @@ import { useLinks } from "./useLinks";
 
 // A comment from the model (plan/onshape-extension.md): what's picked is linked and a picture of the view goes along by
 // itself, so it's pick, Alt+M, type, Enter. A member's old copy of the extension gives the part and the point alone.
-export function Write({ b, live, reload, picked, onClose }: StripProps & { live: Live; picked: Picked | null; onClose: () => void }) {
+export function Write({ b, live, reload, big, picked, onClose }: StripProps & { live: Live; picked: Picked | null; onClose: () => void }) {
   const place = b.place!;
+  const me = live.me?.id ?? "";
   const full = b.bridge >= 2;
   const { links, drop, ready } = useLinks(b, live, full);
   const picks = full ? links : picked ? [{ id: "picked", pick: picked, linked: null }] : [];
@@ -106,7 +107,7 @@ export function Write({ b, live, reload, picked, onClose }: StripProps & { live:
     <div
       className="space-y-2 border-b border-line p-3"
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        if (drawing || e.key !== "Escape" || e.nativeEvent.isComposing) return;
         e.preventDefault();
         if (asking) setAsking(false);
         else leave();
@@ -130,80 +131,86 @@ export function Write({ b, live, reload, picked, onClose }: StripProps & { live:
           })}
         </div>
       )}
-      {drawing && shot ? (
-        <Draw
-          shot={shot}
-          onDone={(strokes) => {
-            setShot({ ...shot, strokes });
+      {drawing && shot && (
+        <BigSnip
+          big={big}
+          title={body.trim() || "Snip"}
+          src={shot.dataUrl}
+          w={shot.w}
+          h={shot.h}
+          initial={shot.strokes.map((l) => ({ ...l, by: me }))}
+          me={me}
+          isAuthor
+          onClose={() => setDrawing(false)}
+          onConfirm={(lines) => {
+            setShot({ ...shot, strokes: lines.map(({ c, s, p }) => ({ c, s, p })) });
             setDrawing(false);
           }}
         />
-      ) : (
-        <>
-          <textarea
-            ref={box}
-            autoFocus
-            dir="auto"
-            rows={3}
-            maxLength={2000}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void save();
-              }
-            }}
-            placeholder="What should change here?"
-            className="input w-full resize-none"
-          />
-          {full && (
-            <div className="flex items-start gap-2">
-              {shot && (
-                <span className="relative w-28 shrink-0">
-                  <button type="button" onClick={() => setDrawing(true)} title="Draw on it" className="block w-full overflow-hidden rounded-md border border-line hover:border-accent/60">
-                    <SnipPicture src={shot.dataUrl} w={shot.w} h={shot.h} strokes={shot.strokes} />
-                  </button>
-                  <button type="button" onClick={() => setShot(null)} aria-label="Remove the picture" title="Remove the picture" className="absolute -end-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-line bg-surface text-sm leading-none text-muted shadow-sm hover:text-fg">
-                    ×
-                  </button>
-                </span>
-              )}
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                {shot ? (
-                  <button type="button" onClick={() => setDrawing(true)} className="btn h-7 px-2 text-xs active:scale-[0.98]">
-                    Draw
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => take("view")} disabled={!!taking} className="btn h-7 px-2 text-xs active:scale-[0.98] disabled:opacity-60">
-                    {taking === "view" ? "Taking a picture…" : "Picture"}
-                  </button>
-                )}
-                <button type="button" onClick={() => take("snip")} disabled={!!taking} className="btn h-7 px-2 text-xs active:scale-[0.98] disabled:opacity-60" title="Drag a rectangle on the model">
-                  {taking === "snip" ? "Drag on the model…" : "Snip"}
-                </button>
-                <ForSelect value={whose} onChange={setWhose} className="h-7" />
-              </div>
-            </div>
+      )}
+      <textarea
+        ref={box}
+        autoFocus
+        dir="auto"
+        rows={5}
+        maxLength={2000}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void save();
+          }
+        }}
+        placeholder="What should change here?"
+        className="input w-full resize-none text-base"
+      />
+      {full && (
+        <div className="flex items-start gap-2">
+          {shot && (
+            // A tall one narrower: all of the box stays on a laptop's screen.
+            <span className="relative shrink-0" style={{ width: `min(16rem, ${(11 * shot.w) / shot.h}rem)` }}>
+              <button type="button" onClick={() => setDrawing(true)} title="Open it, to draw on it" className="block w-full overflow-hidden rounded-md border border-line hover:border-accent/60">
+                <SnipPicture src={shot.dataUrl} w={shot.w} h={shot.h} strokes={shot.strokes} />
+              </button>
+              <button type="button" onClick={() => setShot(null)} aria-label="Remove the picture" title="Remove the picture" className="absolute -end-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full border border-line bg-surface text-sm leading-none text-muted shadow-sm hover:text-fg">
+                ×
+              </button>
+            </span>
           )}
-          {unread > 0 && <p className="text-xs text-warn">{unread === 1 ? "One pick couldn't be read, so only its part is linked." : `${unread} picks couldn't be read, so only their part is linked.`}</p>}
-          {error && <p className="text-xs text-bad">{error}</p>}
-          {asking ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="min-w-0 flex-1">Drop what you wrote?</span>
-              <button type="button" onClick={() => setAsking(false)} className="btn h-8 px-2.5 text-xs active:scale-[0.98]">
-                Keep writing
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {shot ? (
+              <button type="button" onClick={() => setDrawing(true)} className="btn h-9 px-3 text-sm active:scale-[0.98]">
+                Draw
               </button>
-              <button type="button" onClick={onClose} className="btn-danger h-8 px-2.5 text-xs active:scale-[0.98]">
-                Drop it
+            ) : (
+              <button type="button" onClick={() => take("view")} disabled={!!taking} className="btn h-9 px-3 text-sm active:scale-[0.98] disabled:opacity-60">
+                {taking === "view" ? "Taking a picture…" : "Picture"}
               </button>
-            </div>
-          ) : (
-            <button onClick={save} disabled={busy || !body.trim()} className="btn-primary h-9 w-full justify-center text-sm active:scale-[0.98] disabled:opacity-60" title="Enter. Shift+Enter starts a new line">
-              {busy ? "Saving…" : "Comment"}
+            )}
+            <button type="button" onClick={() => take("snip")} disabled={!!taking} className="btn h-9 px-3 text-sm active:scale-[0.98] disabled:opacity-60" title="Drag a rectangle on the model">
+              {taking === "snip" ? "Drag on the model…" : "Snip"}
             </button>
-          )}
-        </>
+            <ForSelect value={whose} onChange={setWhose} className="h-9" />
+          </div>
+        </div>
+      )}
+      {unread > 0 && <p className="text-xs text-warn">{unread === 1 ? "One pick couldn't be read, so only its part is linked." : `${unread} picks couldn't be read, so only their part is linked.`}</p>}
+      {error && <p className="text-xs text-bad">{error}</p>}
+      {asking ? (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="min-w-0 flex-1">Drop what you wrote?</span>
+          <button type="button" onClick={() => setAsking(false)} className="btn h-8 px-2.5 text-xs active:scale-[0.98]">
+            Keep writing
+          </button>
+          <button type="button" onClick={onClose} className="btn-danger h-8 px-2.5 text-xs active:scale-[0.98]">
+            Drop it
+          </button>
+        </div>
+      ) : (
+        <button onClick={save} disabled={busy || !body.trim()} className="btn-primary h-9 w-full justify-center text-sm active:scale-[0.98] disabled:opacity-60" title="Enter. Shift+Enter starts a new line">
+          {busy ? "Saving…" : "Comment"}
+        </button>
       )}
     </div>
   );

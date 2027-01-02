@@ -37,7 +37,7 @@ export async function setSubParts(tx: Tx, systemId: string, code: string, keys: 
 // puts it all back, stills included; the stills leave R2 only when the entry is purged.
 export async function dropSub(tx: Tx, systemId: string, code: string, memberId: string | null): Promise<{ steps: number }> {
   const doomed = await tx
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide, nextGuide: assemblySteps.nextGuide })
     .from(assemblySteps)
     .where(and(eq(assemblySteps.systemId, systemId), or(eq(assemblySteps.subCode, code), and(eq(assemblySteps.kind, "sub"), eq(assemblySteps.subRef, code)))));
   const ids = doomed.map((d) => d.id);

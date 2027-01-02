@@ -7,7 +7,7 @@ import { join } from "node:path";
 import * as THREE from "three";
 import { contacts, isConnector, screwOf, worldBoxes } from "../../src/lib/check/connections";
 import { makeBuild, wayName, WAYS, type BuildStep, type StepIssue } from "../../src/lib/assembly/check";
-import { ALL_NEW, emptyGuide, flipScene, inTurn, marksOf, MAX_SHOTS, newShot, offsetAt, projector, sceneOf, type CutAxis, type Scene, type ShotCut, type StepFlip, type StepShot, type V3, type Words } from "../../src/lib/assembly/guide";
+import { ALL_NEW, flipScene, inTurn, marksOf, MAX_SHOTS, newShot, offsetAt, projector, sceneOf, type CutAxis, type Scene, type ShotCut, type StepFlip, type StepShot, type V3, type Words } from "../../src/lib/assembly/guide";
 import type { StepCamera } from "../../src/db/schema";
 import { call } from "./client";
 import { planNeeds, showNeeds, type PlanStep } from "./needs";
@@ -20,6 +20,7 @@ type Say = string | Partial<Words>;
 type ShotIn = {
   text: Say;
   from?: string | V3; // where you look from: a view's name, or [x, y, z] in Onshape's axes; left out: where the new parts show best
+  camera?: StepCamera; // as it is on the page (`pull`); take it out to look from somewhere else
   zoom?: number; // 2: twice as close
   frame?: Sel[]; // what fills the picture; the new parts when left out
   slide?: { parts?: Sel[]; from?: string | V3; by?: number; path?: V3[] }[] | "auto"; // parts going in; "auto": all of the step's, the way that is free
@@ -43,7 +44,7 @@ type StepIn = {
   why?: Say; // Why now: one line, when the order isn't plain
   job?: Say; // in the system's own column: what it is part of, what one pair takes to one bench
   needs?: string[] | "all"; // ids of the steps it waits for, only to correct what the 3D says; "all": everything before it
-  flip?: { part: Sel; axis: CutAxis; from?: string | V3; zoom?: number; cut?: ShotCut | null; ok: Say; bad: Say };
+  flip?: { part: Sel; axis: CutAxis; from?: string | V3; camera?: StepCamera; zoom?: number; cut?: ShotCut | null; ok: Say; bad: Say };
 };
 type File = { ai_name: string; steps: StepIn[] };
 type Step = StepIn & { name: string; column: string; items: string[]; copies: Copy[]; loose: string[]; shotsOut: StepShot[]; flipOut: StepFlip | null };
@@ -317,9 +318,13 @@ async function build(sys: System) {
         const off = new THREE.Vector3(...m.path[0]).multiplyScalar(0.0008);
         if (!x.frame) frame.push(...boxes(mine).map((b) => b.translate(off)));
       });
-      if (!frame.length) throw new Error(`${name}: nothing to show.`);
+      if (!frame.length && !x.camera) throw new Error(`${name}: nothing to show.`);
       step.shotsOut.push(shot);
       const i = step.shotsOut.length - 1;
+      if (x.camera) {
+        shot.camera = x.camera;
+        continue;
+      }
       const seenFrom = (from: string | V3) => {
         shot.camera = cameraFor(view(from), frame, x.zoom ?? 1);
         return drawScene(sys, scene(step.shotsOut, i), own, 1, true).seen;
@@ -339,8 +344,9 @@ async function build(sys: System) {
         flip.camera = cameraFor(view(from), boxes([c]), s.flip!.zoom ?? 1);
         return drawScene(sys, flipScene(all, before.flatMap((x) => x.items), items, flip, false), new Set([c.item]), 1, true).seen;
       };
-      const best = (s.flip.from ? [s.flip.from] : TURNS).map((t) => ({ t, seen: seenFrom(t) })).reduce((a, b) => (b.seen > a.seen + 1e-6 ? b : a));
-      if (seenFrom(best.t) < 0.3) notes.push(`${name}: the part of the right / wrong picture can hardly be seen. Another view or "cut".`);
+      if (s.flip.camera) flip.camera = s.flip.camera;
+      const best = s.flip.camera ? null : (s.flip.from ? [s.flip.from] : TURNS).map((t) => ({ t, seen: seenFrom(t) })).reduce((a, b) => (b.seen > a.seen + 1e-6 ? b : a));
+      if (best && seenFrom(best.t) < 0.3) notes.push(`${name}: the part of the right / wrong picture can hardly be seen. Another view or "cut".`);
     }
     steps.push(step);
   }
@@ -476,9 +482,154 @@ export async function drawSteps(sys: System, only: string[]) {
   }
 }
 
-type Remote = { id: string; draft?: boolean; changed_at?: string };
-type Listed = { system_id: string; steps: Remote[]; sub_assemblies: { code: string; name: string; steps: Remote[] }[] }[];
+type RemoteShot = { text: Words; camera: StepCamera | null; moves: { items: string[]; path: V3[] }[]; cut: ShotCut | null; turn?: boolean; clear: string[]; hidden: string[]; labels: { item: string; at: V3; d: [number, number]; text: Words }[] };
+type Remote = {
+  id: string;
+  kind: string;
+  title: string;
+  draft?: boolean;
+  changed_at?: string;
+  title_he?: string;
+  sub_assembly?: string;
+  job?: string;
+  items?: string[];
+  shots?: RemoteShot[];
+  tools?: string[];
+  check?: Words;
+  warn?: Words;
+  why?: Words;
+  flip?: { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words };
+};
+type Listed = { system_id: string; steps: Remote[]; sub_assemblies: { code: string; name: string; items?: string[]; steps: Remote[] }[] }[];
 type Sent = Record<string, { id: string; at: string }>;
+
+const pictures = (s: Step) => ({
+  shots: s.shotsOut.map(({ text, camera, moves, cut, clear, hidden, labels, turn }) => ({ text, camera, moves, cut, clear, hidden, labels, ...(turn && { turn }) })),
+  tools: s.tools ?? [],
+  check: words(s.check),
+  ...(s.warn && { warn: words(s.warn) }),
+  ...(s.why && { why: words(s.why) }),
+  flip: s.flipOut && { item: s.flipOut.item, axis: s.flipOut.axis, camera: s.flipOut.camera, cut: s.flipOut.cut, ok: s.flipOut.ok, bad: s.flipOut.bad },
+});
+
+const online = (sys: System) => {
+  if (!sys.system.id || !sys.system.robotId) throw new Error("Only a system read from OrbitParts can do this. Read it again.");
+  return { robot_id: sys.system.robotId, system_id: sys.system.id };
+};
+
+type ToFix = { steps: { id: string; n: number; title: string; sub_assembly?: string; asked?: { picture: number; sentence: Words; what: string; how_many: number }[]; changed_in_cad?: { part: string; what: string }[]; new_pictures_wait?: true }[] };
+const sentIds = (sys: System): Sent => {
+  const at = join(sys.dir, "steps-sent.json");
+  return existsSync(at) ? (JSON.parse(readFileSync(at, "utf8")) as Sent) : {};
+};
+
+// What builders asked about and what CAD changed since the pictures: the first thing to look at in a session.
+export async function showToFix(sys: System) {
+  const { steps } = await call<ToFix>("get_assembly_to_fix", online(sys));
+  if (!steps.length) return console.log("Nothing to fix: nobody asked about a picture, and CAD changed no step's parts.");
+  const mine = new Map(Object.entries(sentIds(sys)).map(([id, x]) => [x.id, id]));
+  for (const s of steps) {
+    console.log(`${s.sub_assembly ? `${s.sub_assembly} ` : ""}${s.n}. ${s.title} (${mine.get(s.id) ?? "not in steps.json: run pull"})${s.new_pictures_wait ? ": new pictures already wait for CAD" : ""}`);
+    for (const a of s.asked ?? []) console.log(`   "?" picture ${a.picture}, ${a.what}${a.how_many > 1 ? ` (${a.how_many} people)` : ""}: ${a.sentence.en}`);
+    if (s.changed_in_cad) console.log(`   CAD: ${s.changed_in_cad.map((c) => `${c.part} ${c.what}`).join("; ")}`);
+  }
+}
+
+// The steps as they are on the page now, written as steps.json with the cameras they have, so approved ones can
+// be drawn again even when they were changed there or written on another PC. The one before is kept beside it.
+export async function pullSteps(sys: System) {
+  const [got] = await call<Listed>("list_assembly_steps", { ...online(sys), details: true });
+  const mine = new Map(Object.entries(sentIds(sys)).map(([id, x]) => [x.id, id]));
+  const lost: string[] = [];
+  const copy = new Map(sys.insts.map((c) => [c.item, `${c.n}#${c.k}`]));
+  const part = new Map(sys.parts.map((_, i) => [keyOf(sys, i + 1), i + 1]));
+  const sel = (title: string) => (item: string): Sel[] => {
+    const s = copy.get(item) ?? part.get(item);
+    if (s === undefined) lost.push(title);
+    return s === undefined ? [] : [s];
+  };
+  const said = (w: Words | undefined) => (w && (w.en || w.he) ? w : undefined);
+  const taken = new Set(mine.values());
+  const idOf = (s: Remote) => {
+    if (mine.has(s.id)) return mine.get(s.id)!;
+    const base = s.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "step";
+    let id = base;
+    for (let i = 2; taken.has(id); i++) id = `${base}-${i}`;
+    taken.add(id);
+    return id;
+  };
+  const sent: Sent = {};
+  const one = (s: Remote, column: string | null): StepIn => {
+    const of = sel(s.title);
+    const sub = s.kind === "sub_assembly" ? got.sub_assemblies.find((x) => x.code === s.sub_assembly) : undefined;
+    if (sub && !sub.items) fail("The site doesn't say yet which parts a sub-assembly holds: deploy this version first.");
+    const items = sub ? sub.items : (s.items ?? []);
+    const id = idOf(s);
+    sent[id] = { id: s.id, at: s.changed_at ?? "" };
+    const flipped = s.flip && of(s.flip.item)[0];
+    return {
+      id,
+      ...(sub && { sub: sub.name }),
+      ...(column && { in: column }),
+      parts: (items ?? []).flatMap(of),
+      title: { en: s.title, he: s.title_he ?? "" },
+      shots: (s.shots ?? []).map((x) => ({
+        text: x.text,
+        ...(x.camera && { camera: x.camera }),
+        ...(x.moves.length && { slide: x.moves.map((m) => ({ ...(!m.items.includes(ALL_NEW) && { parts: m.items.flatMap(of) }), path: m.path })) }),
+        ...(x.cut && { cut: x.cut }),
+        ...(x.turn && { turn: true }),
+        ...(x.clear.length && { clear: x.clear.flatMap(of) }),
+        ...(x.hidden.length && { hide: x.hidden.flatMap(of) }),
+        ...(x.labels.length && { labels: x.labels.flatMap((l) => of(l.item).map((p) => ({ part: p, text: l.text, at: l.at, d: l.d }))) }),
+      })),
+      ...(s.tools?.length && { tools: s.tools }),
+      ...(said(s.check) && { check: s.check }),
+      ...(said(s.warn) && { warn: s.warn }),
+      ...(said(s.why) && { why: s.why }),
+      ...(s.job && { job: s.job }),
+      ...(flipped && { flip: { part: flipped, axis: s.flip!.axis, ...(s.flip!.camera && { camera: s.flip!.camera }), cut: s.flip!.cut, ok: s.flip!.ok, bad: s.flip!.bad } }),
+    };
+  };
+  const at = join(sys.dir, "steps.json");
+  const old = existsSync(at) ? (JSON.parse(readFileSync(at, "utf8")) as File) : null;
+  const steps = [...got.sub_assemblies.flatMap((x) => x.steps.map((s) => one(s, x.name))), ...got.steps.map((s) => one(s, null))];
+  if (old) {
+    const kept = `steps-before-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
+    writeFileSync(join(sys.dir, kept), JSON.stringify(old, null, 1));
+    console.log(`The steps.json that was here is ${kept}.`);
+  }
+  writeFileSync(at, JSON.stringify({ ai_name: old?.ai_name ?? "Claude", steps }, null, 1));
+  writeFileSync(join(sys.dir, "steps-sent.json"), JSON.stringify(sent, null, 1));
+  console.log(`${steps.length} steps written to ${at}, as they are on the page.`);
+  if (lost.length) console.log(`Parts that aren't in this copy of the system any more, left out of: ${uniq(lost).join("; ")}. Read the system again first if the CAD moved on.`);
+}
+
+// New pictures for approved steps: the CAD Team sees them beside the old ones and takes them or not.
+export async function redrawSteps(sys: System, ids: string[], apply: boolean) {
+  const place = online(sys);
+  const sent = sentIds(sys);
+  const b = await build(sys);
+  const [got] = await call<Listed>("list_assembly_steps", { ...place, details: true });
+  const now = new Map([...got.steps, ...got.sub_assemblies.flatMap((x) => x.steps)].map((s) => [s.id, s]));
+  const changes = ids.map((id) => {
+    const s = b.steps.find((x) => x.id === id) ?? fail(`No step called ${id} in steps.json.`);
+    const there = sent[id] && now.get(sent[id].id);
+    if (!there) return fail(`${s.name} isn't on the page. Run pull first.`);
+    if (there.draft) return fail(`${s.name} is still a draft: change it with --send.`);
+    if (!s.sub && [...(there.items ?? [])].sort().join() !== [...s.items].sort().join()) console.log(`${s.name}: its parts aren't the ones on the page. Only the pictures are sent; CAD changes the parts on the page.`);
+    const said = words(s.title).he;
+    return { action: "redraw", step: there.id, ...(said && { title_he: said }), ...pictures(s) };
+  });
+  const list = [...b.notes, ...wordNotes(b.steps.filter((s) => ids.includes(s.id)))].filter((n) => b.steps.some((s) => ids.includes(s.id) && n.startsWith(s.name)));
+  if (list.length) console.log(`${list.join("\n")}\n`);
+  const args = { ...place, ai_name: b.file.ai_name, changes };
+  const plan = await call<{ confirm_token: string | null; preview: { changes: string[] } }>("draft_assembly_steps", args);
+  console.log(plan.preview.changes.join("\n"));
+  if (!apply || !plan.confirm_token) return console.log("Nothing sent. Add --apply to send these pictures.");
+  await call("draft_assembly_steps", { ...args, confirm_token: plan.confirm_token, confirm_large: true });
+  console.log("Sent. Everyone keeps the old pictures until the CAD Team presses Use them on the Assembly page.");
+}
 
 // Sends them as drafts. A step sent before changes the same draft, unless someone changed, approved
 // or deleted it since: theirs stays.
@@ -507,19 +658,13 @@ export async function sendSteps(sys: System, apply: boolean) {
       console.log(`Left as it is: ${s.name} (${!there ? "deleted" : there.draft ? "changed on the page" : "approved"} since it was sent).`);
       continue;
     }
-    const g = { ...emptyGuide(), shots: s.shotsOut };
     const t = words(s.title);
     const content = {
       title: t.en || t.he,
       title_he: t.he,
       parts: s.items,
       ...(s.bring && { brings_in_steps: s.bring.map((r) => sent[r]?.id ?? r) }),
-      shots: g.shots.map(({ text, camera, moves, cut, clear, hidden, labels, turn }) => ({ text, camera, moves, cut, clear, hidden, labels, ...(turn && { turn }) })),
-      tools: s.tools ?? [],
-      check: words(s.check),
-      ...(s.warn && { warn: words(s.warn) }),
-      ...(s.why && { why: words(s.why) }),
-      flip: s.flipOut && { item: s.flipOut.item, axis: s.flipOut.axis, camera: s.flipOut.camera, cut: s.flipOut.cut, ok: s.flipOut.ok, bad: s.flipOut.bad },
+      ...pictures(s),
     };
     mine.push(s.id);
     if (was) changes.push({ action: "edit", step: was.id, ...(s.sub && { name: s.sub }), ...content });

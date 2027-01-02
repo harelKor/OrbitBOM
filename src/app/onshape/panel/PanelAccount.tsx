@@ -7,7 +7,7 @@ import { useState } from "react";
 // says whose name its commits, comments and inserts go under.
 export function PanelAccount({ name }: { name: string }) {
   const [busy, setBusy] = useState(false);
-  const strip = usePathname() === "/onshape/panel/live";
+  const strip = usePathname().startsWith("/onshape/panel/live");
   async function signOut() {
     setBusy(true);
     await fetch("/api/panel/logout", { method: "POST" }).catch(() => null);

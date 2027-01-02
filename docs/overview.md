@@ -81,7 +81,7 @@ hidden in the UI.
 | `/robots/<id>` | Robot dashboard: To Fab counts, status breakdown, 3D status view, systems | everyone |
 | `/robots/<id>/systems/<id>` | A system's BOM: cards / list / table / Kanban, part window, bulk edit, Update from Onshape | CAD, Build |
 | `/robots/<id>/fab` | Shop Fab: parts and batches by machine; count parts made; Auto Layout | Build |
-| `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing: Bambu (each batch linked to its printer: H2D, P2S…) and Markforged; a pack's Print plates lays its parts out ready to slice | Build |
+| `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing: Bambu (each batch linked to its printer: H2D, P2S…) and Markforged; a pack's plates are made by Claude (`/print-builds`) and saved on its card, ready to slice | Build |
 | `/robots/<id>/factory`, `/factory/<factory>` | Factory Fab per partner factory | Build, mentors |
 | `/s/<code>` | What a sticker's QR code opens: is the part still the right version, its status, drawing, Open part | everyone |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
@@ -96,7 +96,7 @@ hidden in the UI.
 | `/pit` (+ `/<event>`) | What's packed for a competition: spares (with a check of their version against the robot's) and tools, ticks, photos, a printed list | everyone (ticks and lines: work; events: admins) |
 | `/ai-logs` | Changes made by members' Claude | admins |
 | `/members`, `/profile`, `/settings` | Team and project requests, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |
-| `/onshape/panel` (+ `/comments`, `/geometry`, `/insert`, `/links`, `/changes`, `/robot`, `/names`, `/live`) | Runs inside Onshape: the panel, and the extension's strip (`/live`) and window | CAD |
+| `/onshape/panel` (+ `/comments`, `/geometry`, `/insert`, `/links`, `/changes`, `/robot`, `/names`, `/live`) | Runs inside Onshape: the panel, and the extension's strip (`/live`), a comment beside its pin (`/live/comment`) and window | CAD |
 | `/extension` | The Chrome extension for Onshape: download and how to load it | CAD |
 | `/login`, `/pending`, `/invite/<token>` | Sign-in, waiting for approval, invites | new people |
 | `/dev/viewer`, `/dev/shop-map`, `/dev/assembly`, `/dev/wiring`, `/dev/label-printer` | Sandboxes (local dev only; 404 in production) | developers |

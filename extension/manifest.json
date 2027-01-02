@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OrbitParts for Onshape",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Team 1690's OrbitParts inside Onshape: a part's status, comments and snips, updates and neighbours on the model, linked Derives, the whole robot and names.",
   "minimum_chrome_version": "116",
   "homepage_url": "https://orbitparts.duckdns.org",

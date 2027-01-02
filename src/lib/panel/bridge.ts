@@ -1,12 +1,13 @@
 import type { V3 } from "@/lib/model/topology";
+import type { Live, LiveComment } from "./live";
 import type { BodyDetails } from "@/lib/drawing/brep";
 
 // The words between our pages inside Onshape (the strip and the window, in frames) and the extension around them
 // (extension/ui.js and onshape.js, which keep the same names in plain JavaScript). They talk over a private channel the
 // extension hands over, never through Onshape's page. Adding a word: keep the old ones working, as members' extensions
 // update later than the site. `bridge` in its hello says what a copy can do: 1 (2027-01-01) has no draw, call, picture,
-// select, look, copies, region, keys, wide or close, and gives the window's pages no channel.
-export const BRIDGE = 2;
+// select, look, copies, region, keys, wide or close, and gives the window's pages no channel; 2 (the same day) has no pop.
+export const BRIDGE = 3;
 
 export type Place = { server: string; did: string; wvm: string; wvmid: string; eid: string; kind: "assembly" | "partstudio" | "other"; studios: string[] };
 // Where a part in an assembly comes from: the version (or microversion) of its document that the assembly holds.
@@ -23,8 +24,13 @@ export type FromOnshape =
   | { type: "again" } // somebody may have signed in or written in the other of our pages
   | { type: "shown" } // the window was opened again: draw again, closing it took everything off the model
   | { type: "key"; key: string }
+  | { type: "pop"; data: PopOf | null } // to the comment's frame: what it shows
+  | { type: "popped" } // to the strip: the comment beside its pin was closed
+  | { type: "tap" } // to the comment's frame: the model was pressed
   | { type: "answer"; n: number; data?: unknown; error?: string };
 
+// A comment beside its pin. `all`: the page with all of them. `turn`: the model turns to it (opened from a list, not by its pin).
+export type PopOf = { c: LiveComment; live: Live; query: string; all: string; turn: boolean };
 export type Mark = { key: string; color: string };
 export type PinMark = { id: string; key: string | null; world: V3 | null; local: V3 | null; text: string; color: string; ink?: string };
 
@@ -42,7 +48,7 @@ export type CopyAt = { key: string; name: string; path: string[]; from: PartFrom
 
 export type ToOnshape =
   | { type: "ready"; bridge: number }
-  | { type: "size"; w: number; h: number } // the strip's
+  | { type: "size"; w: number; h: number; full?: boolean } // the strip's; `full`: over nearly the whole screen, the window too
   | { type: "wide"; w: number } // the window's width
   | { type: "keys"; keys: string[] } // pressed with Alt: "KeyM", "Shift+KeyN"; the strip's only
   | { type: "marks"; marks: Mark[] }
@@ -50,6 +56,7 @@ export type ToOnshape =
   | { type: "draw"; layer: string; eid: string; shapes: DrawShape[]; items: DrawItem[] } // new shapes, and all its items now
   | { type: "open"; path: string } // a panel page, in the window
   | { type: "close" } // the window
+  | { type: "pop"; data: PopOf | null } // the strip: this comment beside its pin; its own frame: closed
   | { type: "again" } // tells the other of our pages something changed
   | { type: "ask"; n: number; what: keyof AnswerOf; [more: string]: unknown };
 

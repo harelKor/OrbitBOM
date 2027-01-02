@@ -4,7 +4,7 @@ import { CALL_COSTS, costHint, exportManyCost } from "@/config/callCosts";
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { createPortal, flushSync } from "react-dom";
 import dynamic from "next/dynamic";
-import { areaOfMachine, batchPrinters, getMachine, isPrinter } from "@/config/machines";
+import { areaOfMachine, batchPrinters, getMachine } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
 import { STATUSES, processStatusOf, statusLabel, type StatusName } from "@/config/statuses";
 import { removeBatchGcode } from "@/app/(app)/files-actions";
@@ -46,7 +46,6 @@ import { ASK_LABEL, BatchStockLines, type StockAsk } from "./BatchStockWindow";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
 
 const BuildWindow = dynamic(() => import("./BuildWindow").then((m) => m.BuildWindow), { ssr: false });
-const PlatesWindow = dynamic(() => import("./PlatesWindow").then((m) => m.PlatesWindow), { ssr: false });
 
 export { collageGrid };
 
@@ -161,8 +160,10 @@ export function BatchCard({
   const shared = statuses.length === 1 ? statuses[0] : null;
   const lowest: CardPart | undefined = members.reduce((a, p) => (rank(p) < rank(a) ? p : a), members[0]);
   const stage = batchStage(members, batch.machine);
+  // A 3D printing pack has no priority: one saved before isn't shown either (Harel, 2027-01-02).
+  const printPack = pack && areaOfMachine(batch.machine) === "print";
   // A finished batch drops its priority colour.
-  const textColor = stage === "finished" ? undefined : priorityColor(priority);
+  const textColor = stage === "finished" || printPack ? undefined : priorityColor(priority);
   const materials = [...new Set(members.map((p) => p.material ?? ""))];
   const material = !members.length ? "No parts left" : materials.length === 1 ? materials[0] || "No material" : "Mixed materials";
   const machineName = batch.machine ? (getMachine(batch.machine)?.name ?? batch.machine) : null;
@@ -370,14 +371,14 @@ export function BatchCard({
         e.stopPropagation();
         setBuildOpen(true);
       }}
-      title={build.old.length ? "The pack changed since this build was made" : "What it takes, what was set for each part, and the file for Bambu Studio"}
+      title={build.old.length ? "The pack changed since this build was made" : "What it takes, what was set for each part, and its file"}
       className={`press pointer-events-auto flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[0.6875rem] font-bold shadow-sm transition-shadow hover:border-accent active:scale-[0.98] pointer-coarse:min-h-9 pointer-coarse:text-xs ${
         build.old.length ? "border-amber-500 bg-amber-400 text-slate-950" : "border-line-strong bg-surface/90 text-fg backdrop-blur-md"
       }`}
     >
       <Icon name="layers" className="h-3.5 w-3.5 shrink-0" />
       <span className="min-w-0 truncate">Claude</span>
-      {build.old.length > 0 ? <span className="shrink-0">· <span>Out of date</span></span> : buildTime && <span className="shrink-0 tabular-nums">· <span>{hoursText(buildTime.seconds)}</span></span>}
+      {build.old.length > 0 ? <span className="shrink-0">· <span>Out of date</span></span> : <span className="shrink-0 tabular-nums">· <span>{buildTime ? hoursText(buildTime.seconds) : build.plates.length === 1 ? "1 plate" : `${build.plates.length} plates`}</span></span>}
     </button>
   );
   const buildDialog =
@@ -460,8 +461,8 @@ export function BatchCard({
   // When it came to that status, in the status's own colour, where the card has room (Harel, 2027-01-02).
   const movedAt = shared && !cart ? latest(members.map((p) => p.statusAt)) : null;
   const statusDate = shared && movedAt && <StatusDate at={movedAt} status={shared} label={label(shared)} />;
-  // Only while the batch is open (Harel, 2026-12-27). A cart has none.
-  const prioritySelect = work || !open || cart ? null : (
+  // Only while the batch is open (Harel, 2026-12-27). A cart and a 3D printing pack have none.
+  const prioritySelect = work || !open || cart || printPack ? null : (
     <select
       value={priority}
       disabled={!edit}
@@ -498,11 +499,7 @@ export function BatchCard({
     createPortal(
       // The window sits outside the card in the page, but React still hands its clicks to the card.
       <div onClick={stop} onDoubleClick={stop}>
-        {isPrinter(batch.machine) ? (
-          <PlatesWindow groupId={batch.id} name={title || machineName || ""} onClose={() => setLayoutOpen(false)} />
-        ) : (
-          <BatchLayoutDialog groupId={batch.id} name={[machineName, material].filter(Boolean).join(" · ")} machine={batch.machine} open onClose={() => setLayoutOpen(false)} />
-        )}
+        <BatchLayoutDialog groupId={batch.id} name={[machineName, material].filter(Boolean).join(" · ")} machine={batch.machine} open onClose={() => setLayoutOpen(false)} />
       </div>,
       document.body,
     );
@@ -510,19 +507,11 @@ export function BatchCard({
   // (Harel, 2026-11-04).
   const downloadButtons = work?.loose ? null : cart ? (
     cart.button
-  ) : pack && areaOfMachine(batch.machine) === "print" ? (
+  ) : printPack ? (
     downloads.length > 0 && (
-      <>
-        {/* The plates ready to slice, for the printers standing here (PlatesWindow). */}
-        {edit && isPrinter(batch.machine) && (
-          <button className="overlay-btn" onClick={() => setLayoutOpen(true)} {...costHint(exportManyCost(downloads.length))} aria-label={`Print plates of ${what}`} title="Print plates, ready to slice">
-            <Icon name="layers" />
-          </button>
-        )}
-        <button className="overlay-btn" onClick={() => void downloadAll(downloads)} {...costHint(exportManyCost(downloads.length))} aria-label={`Download ${what}'s ${downloads.length} files`} title={`Download ${downloads.length} files`}>
-          <Icon name="download" />
-        </button>
-      </>
+      <button className="overlay-btn" onClick={() => void downloadAll(downloads)} {...costHint(exportManyCost(downloads.length))} aria-label={`Download ${what}'s ${downloads.length} files`} title={`Download ${downloads.length} files`}>
+        <Icon name="download" />
+      </button>
     )
   ) : pack ? (
     downloads.length > 0 && (

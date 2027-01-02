@@ -34,11 +34,6 @@ export function Neighbours({ b, live, open, onClose }: StripProps & { open: bool
     if (!n.choice.shown || n.lost || (!on.length && !n.state)) return null;
     return (
       <div className="flex min-h-8 items-center gap-2 border-b border-line bg-info/10 ps-3 pe-1.5 text-xs">
-        <span className="flex shrink-0 gap-0.5" aria-hidden>
-          {on.slice(0, 6).map((s) => (
-            <span key={s.id} className="size-2.5 rounded-sm" style={{ background: s.color }} />
-          ))}
-        </span>
         <button onClick={() => setMore(true)} className="min-w-0 flex-1 truncate py-1.5 text-start hover:underline" title="Choose the neighbours">
           {n.state ? <span className={n.state.bad ? "text-bad" : "text-muted"}>{n.state.text}</span> : <b>{on.length === 1 ? "1 neighbour shown" : `${on.length} neighbours shown`}</b>}
         </button>
@@ -77,7 +72,6 @@ export function Neighbours({ b, live, open, onClose }: StripProps & { open: bool
               <li key={s.id}>
                 <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-1 hover:bg-raised">
                   <input type="checkbox" className="size-4 shrink-0" checked={n.on.has(s.id)} onChange={() => toggle(s.id)} />
-                  <span className="size-2.5 shrink-0 rounded-sm" style={{ background: s.color }} />
                   <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">
                     {s.name}
                   </span>

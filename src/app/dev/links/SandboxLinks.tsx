@@ -84,7 +84,7 @@ export function SandboxLinks() {
   const b = useMemo<Bridge>(() => {
     const call = onshape();
     const ask = async (what: string, more?: { method: string; path: string; data?: unknown }) => (what === "call" ? call(more!.method, more!.path, more!.data) : what === "parts" ? NAMES.map((name, i) => ({ partId: `P${i}`, name })) : 1);
-    return { bridge: 2, place: { server: "https://cad.onshape.com", did: DOC, wvm: "w", wvmid: WS, eid: PLATES, kind: "partstudio", studios: [] }, items: [], measure: "", pin: null, again: 0, tell: () => {}, shown: 0, key: null, ask: ask as Bridge["ask"] };
+    return { bridge: 2, place: { server: "https://cad.onshape.com", did: DOC, wvm: "w", wvmid: WS, eid: PLATES, kind: "partstudio", studios: [] }, items: [], measure: "", pin: null, again: 0, tell: () => {}, shown: 0, key: null, pop: null, popped: 0, tap: 0, ask: ask as Bridge["ask"] };
   }, []);
   useEffect(() => {
     const real = window.fetch;
@@ -102,7 +102,7 @@ export function SandboxLinks() {
         <LinksView b={b} query="" />
       </div>
       <div className="h-fit w-85 border border-line bg-surface text-sm">
-        <LinksLine b={b} live={LIVE} query="" reload={() => {}} />
+        <LinksLine b={b} live={LIVE} query="" reload={() => {}} big={() => {}} />
       </div>
     </div>
   );

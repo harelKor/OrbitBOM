@@ -1,6 +1,5 @@
 // Which side of a part goes on the bed: the flat side that leaves the least to support, then the lowest.
-// It knows nothing of how the part is loaded, so the window shows each part's side and lets a member pick
-// another. Pure.
+// It knows nothing of how the part is loaded, so whoever makes the build may pick another. Pure.
 import type { Tris } from "./stl";
 
 export type V3 = [number, number, number];

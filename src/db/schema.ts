@@ -13,6 +13,8 @@ import type { ViewState } from "../components/viewer/viewState";
 import type { CheckLimits, CheckResults } from "../lib/check/types";
 import type { Anchor } from "../lib/reviews/anchor";
 import type { StepGuide } from "../lib/assembly/guide";
+import type { AskKind } from "../lib/assembly/asks";
+import type { Drawn } from "../lib/assembly/drawn";
 import type { AddedProcess } from "../lib/status";
 import type { PartKind } from "../lib/parts/kind";
 import type { KeptIn } from "../lib/parts/keptIn";
@@ -2357,6 +2359,10 @@ export const assemblySteps = pgTable(
     needs: uuid("needs").array(),
     // What one pair takes to one bench: the steps of a column with the same job are one (by its English name).
     job: jsonb("job").$type<{ en: string; he: string }>(),
+    // Its pictures drawn again by Claude, waiting for CAD: everyone else still sees `guide` (Harel, 2027-01-01).
+    nextGuide: jsonb("next_guide").$type<StepGuide>(),
+    // Its parts as they were when its pictures were drawn (lib/assembly/drawn.ts), to say what CAD changed since.
+    drawnOf: jsonb("drawn_of").$type<Drawn>(),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -2372,6 +2378,24 @@ export const assemblyTicks = pgTable("assembly_ticks", {
   memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
   doneAt: timestamp("done_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// "?" on a sentence of a step (Harel, 2027-01-01): what a builder didn't get there (lib/assembly/asks.ts). One open
+// answer a member and a picture; it closes when CAD says so or the picture is another one.
+export const assemblyAsks = pgTable(
+  "assembly_asks",
+  {
+    id: id(),
+    stepId: uuid("step_id")
+      .notNull()
+      .references(() => assemblySteps.id, { onDelete: "cascade" }),
+    shotId: text("shot_id").notNull(),
+    kind: text("kind").$type<AskKind>().notNull(),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => [index("assembly_asks_step_idx").on(t.stepId), uniqueIndex("assembly_asks_open_idx").on(t.stepId, t.shotId, t.memberId).where(sql`closed_at is null`)],
+);
 
 // Who is building a step now ("I'm on it", Harel 2026-12-29), so two students don't build the same one.
 // One row per step; it ends with Done, by hand, or by itself after a few hours (lib/assembly/working.ts).

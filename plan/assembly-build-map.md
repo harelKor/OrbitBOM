@@ -1,7 +1,7 @@
 # Assembly page: the build map (2027-01-01)
 
 Approved by Harel, 2027-01-01: "looks good, make sure its not confusing and that the general structure is simple
-like before". Stages 1 and 2 are built (see "Built" at the end); 3 to 6 are not. Harel asked for a deep look at the Assembly page: the best and coolest Claude-made
+like before". Stages 1 to 5 are built (see "Built" at the end); 6 is not. Harel asked for a deep look at the Assembly page: the best and coolest Claude-made
 instructions, a better Branches and navigation, and anything else worth improving. The mockup is a
 private artifact ("Assembly page: the build map"), built on a real system with 65 steps.
 
@@ -83,3 +83,22 @@ missing, after X) and done. No lines to drag, no faces, `StepDots` and the robot
 - `lib/assembly/ready.ts` goes by the needs; `jobs.ts` (jobs, states, lanes), `needs.ts` (needs from touching parts and closed
   ways in), `scripts/cad/needs.ts` (reads the 3D), MCP `draft_assembly_steps` `plan`, the step editor's Job and Can start after.
 - Existing guides have neither until somebody sends them (`npm run cad -- needs <folder> --send --apply`).
+
+## Built (stages 3 to 5)
+
+Same rule: the page is laid out as it was, nothing new to learn before building.
+
+- **The reader** (`components/assembly/Reader.tsx`, rules `lib/assembly/reading.ts`): inside a job or a sub-assembly one 3D view
+  stays (beside the steps on a PC, above them on a phone) and plays the sentence on the reading line. Scrolling is still how it is
+  read; Play runs it all as one film. The system's whole column and the step editor keep a film per card.
+- **The opening page** (`TopView.tsx`, `lib/assembly/timeline.ts`): built solid, what can start now orange, the rest a ghost; a bar over the
+  whole build, past in the order it was ticked. **I'm free** (`FreeWindow.tsx`, `free.ts`): one job, parts here, nobody on it, most work behind it.
+- **"?"** (`Asks.tsx`, `lib/assembly/asks.ts`, table `assembly_asks`): one open question a member and a picture. Closed by Fixed, or by saving that
+  picture changed. Builders see only the "?"; CAD sees it under the sentence and in one "to look at" bar.
+- **What CAD changed** (`drawn.ts` pure, `drawnSave.ts`): `assembly_steps.drawn_of` keeps each step's parts as they were when its pictures were
+  drawn (shape, amount, place); compared with the kept 3D model, no Onshape calls. A whole system that moved together (up to 30 mm) is
+  nothing. A step with nothing kept is kept the first time a CAD member opens the page, so it starts clean.
+- **Pictures drawn again** wait in `next_guide` beside the ones everybody builds from, until CAD presses Use them.
+- Claude: `npm run cad -- fix <folder>` first, then `steps --redraw`; `pull` writes steps.json from the page. MCP `get_assembly_to_fix`, and
+  `draft_assembly_steps` action `redraw`.
+- Not tried yet: a real phone in the shop, and a real Update CAD between two drawings.

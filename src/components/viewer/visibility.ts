@@ -42,6 +42,8 @@ export type VisibilityTools = {
   // the parts they are; Harel, 2026-12-26), or null with its window closed.
   setLeftOutGhosts: (s: number | null) => void;
   watchLeftOutGhosts: (f: (s: number | null) => void) => () => void;
+  // All of them drawn alike as a blue plan, no slider: the robot filling in (Harel, 2027-01-01).
+  planLeftOut: (on: boolean) => void;
   setClear: (keys: string[], clear: boolean) => void; // Make transparent / Make opaque
   isClear: (key: string) => boolean;
   zoomTo: (keys: string[], room?: number) => void; // frame these parts' shown copies; `room` leaves that much of their size around them
@@ -213,7 +215,7 @@ export function createVisibility(
         if (back.length) show(back);
       } else hideKeys([...leftOut]);
     }
-    if (!leftGhost || leftGhost === 1 || held || isolated || !leftOut.size) return;
+    if ((!plan && (!leftGhost || leftGhost === 1)) || held || isolated || !leftOut.size) return;
     const boxes: THREE.Box3[] = [];
     const at = new THREE.Matrix4();
     meshes.forEach(({ mesh, keys, sketch }, m) => {
@@ -234,7 +236,14 @@ export function createVisibility(
       leftGhosts.add(shade);
     });
     leftBoxes = boxes;
-    ghostLook.around(boxes, modelSize(), leftGhost, laterReach);
+    if (plan) ghostLook.plan();
+    else ghostLook.around(boxes, modelSize(), leftGhost!, laterReach);
+  };
+  let plan = false;
+  const planLeftOut = (wanted: boolean) => {
+    plan = wanted;
+    drawLeftGhosts();
+    on.changed();
   };
   let leftBoxes: THREE.Box3[] = [];
   const applyVisible = () => {
@@ -469,7 +478,7 @@ export function createVisibility(
       if (was) was.copy(at);
       else meshes[m].mesh.setMatrixAt(i, at);
     },
-    tools: { hideKey, hideKeys, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, leaveOut, anyLeftOut: () => leftOut.size > 0, setLeftOutGhosts, watchLeftOutGhosts: (f) => {
+    tools: { hideKey, hideKeys, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, leaveOut, anyLeftOut: () => leftOut.size > 0 && !plan, setLeftOutGhosts, planLeftOut, watchLeftOutGhosts: (f) => {
       leftWatchers.add(f);
       return () => void leftWatchers.delete(f);
     }, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },

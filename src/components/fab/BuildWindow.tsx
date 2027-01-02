@@ -7,7 +7,7 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { buildTotal, hoursText, type BuildView } from "@/lib/print/build";
 
 // A 3D Printing pack's build made by Claude (plan/print-builds.md, Harel 2027-01-01): what each plate takes, what
-// was set for each part and why, and the project to open in Bambu Studio. No approval on it (Harel).
+// was set for each part and why, and the file: a project for Bambu Studio, or the Markforged's plates for Eiger. No approval on it (Harel).
 
 export const buildLine = (b: BuildView) => {
   const t = buildTotal(b.plates);
@@ -17,6 +17,7 @@ export const buildLine = (b: BuildView) => {
 export function BuildWindow({ build, name, onClose }: { build: BuildView; name: string; onClose: () => void }) {
   const nameOf = new Map(build.parts.map((p) => [p.id, p.name]));
   const line = buildLine(build);
+  const eiger = build.file === "zip";
   return (
     <Dialog
       open
@@ -29,9 +30,9 @@ export function BuildWindow({ build, name, onClose }: { build: BuildView; name: 
         </span>
       }
       actions={
-        <a className="btn-primary min-h-9 gap-1.5 active:scale-[0.98]" href={`/api/print-builds/${build.id}`} title="Opens in Bambu Studio">
+        <a className="btn-primary min-h-9 gap-1.5 active:scale-[0.98]" href={`/api/print-builds/${build.id}`} title={eiger ? "An STL for each plate" : "Opens in Bambu Studio"}>
           <Icon name="download" />
-          <span>Bambu Studio file</span>
+          <span>{eiger ? "Plates for Eiger" : "Bambu Studio file"}</span>
         </a>
       }
     >
@@ -51,14 +52,14 @@ export function BuildWindow({ build, name, onClose }: { build: BuildView; name: 
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted tabular-nums">
           <span translate="no" className="font-semibold text-fg">{build.printer}</span>
-          <span>{line ?? "Not sliced: no time yet"}</span>
+          {(line || !eiger) && <span>{line ?? "Not sliced: no time yet"}</span>}
           <span>
             <LocalTime at={build.at} />
             {build.by && <span translate="no"> · {build.by}</span>}
           </span>
         </div>
         {build.note && <p translate="no" dir="auto" className="whitespace-pre-wrap">{build.note}</p>}
-        <p className="text-muted">Look at the warnings in Bambu Studio before printing.</p>
+        <p className="text-muted">{eiger ? "Load each plate into Eiger and set what its parts say below." : "Look at the warnings in Bambu Studio before printing."}</p>
         <section className="flex flex-col gap-1">
           <h3 className="font-semibold">Print plates</h3>
           <ul className="divide-y divide-line">
