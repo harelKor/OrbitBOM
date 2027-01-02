@@ -23,11 +23,12 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { VersionTag } from "@/components/versions/VersionTag";
 import { FabChangedTag, fabTagged } from "@/components/versions/FabChanged";
 import { hasSticker, printStickers, stickerIds } from "@/components/stickers/StickerHost";
-import { isSentBack, MakeAgainCloud } from "@/components/fab/SecondaryNotes";
+import { hasCloud, isSentBack, MakeAgainCloud } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
 import { PART_FILE_TYPES } from "@/config/fileTypes";
 import { MachineField, MaterialField, NameField, QuantityField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn, type Slot } from "./fields";
-import { QaGateChip, useMoveToQa } from "./MoveToQa";
+import { heldForQa } from "./heldForQa";
+import { QaGateChip, StageButton, useMoveToQa } from "./MoveToQa";
 import { Popover } from "./Popover";
 import { ItemName } from "./ItemName";
 import { CutName, NAME_BOX } from "@/components/ui/CutName";
@@ -38,6 +39,8 @@ import { usePartDetails } from "./PartDetailsHost";
 import { CotsCard } from "@/components/cots/CotsCard";
 import { CardQa } from "@/components/qa/CardQa";
 import { NoteCloud } from "./NoteCloud";
+import { notePhotoUrl, PhotoButton } from "./NotePhoto";
+import { sentBackNote } from "@/lib/parts/sentBackNote";
 import { downloadExport } from "./downloadExport";
 import { LinkTag } from "@/components/cots/ShelfPill";
 import { CardSuggest } from "./CardSuggest";
@@ -96,7 +99,8 @@ function MadePartCard({
   thumbBadge,
   statusButton,
   nameNote,
-  action,
+  action: nextStep,
+  onStage,
 }: {
   part: CardPart;
   save: SaveFn;
@@ -117,11 +121,13 @@ function MadePartCard({
   statusButton?: React.ReactNode; // Factory Fab: the name, then only this big status button
   nameNote?: string; // Factory Fab (Zivudim): the material, beside the name
   action?: React.ReactNode; // Shop Fab's Work mode: its next step, a big button at the bottom
+  onStage?: () => void; // and the window that asks where a finished part goes, in place of "Move to QA?"
 }) {
   // Edit: name, type and the manual part menu. Work (any team): status, amount, material, counters.
   const { canManage: edit, canWork: work, canClassify, canReview } = usePermissions();
   const { versions } = useBom();
-  const { count, prompt: qaPrompt } = useMoveToQa(part, save);
+  const { count, prompt: qaPrompt } = useMoveToQa(part, save, "card", onStage);
+  const action = nextStep ?? (onStage && heldForQa(part) ? <StageButton onClick={onStage} /> : undefined);
   const { machines, current, at: working, gate, counted, finished, made, full, takeBack, addOne, setMade } = fabSteps(part, save, count);
   const showCounter = !post && !!current && part.classification !== "cots" && fabStage(part) !== null;
   const at = currentSlotN(part);
@@ -155,7 +161,8 @@ function MadePartCard({
 
   // Being made again: why (and on Shop Fab the part's own note), in a cloud over the top left corner (Shop Fab, Factory Fab, 3D Printing).
   // What sits in that corner goes under Download then.
-  const cloud = fabCounter ? isSentBack(part) || !!part.note?.trim() : !!part.qaFail;
+  const cloud = fabCounter ? hasCloud(part) : !!part.qaFail;
+  const photo = notePhotoUrl(part);
 
   return (
     <div id={`part-${part.id}`} data-cloud={cloud ? "" : undefined} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${!checked ? "" : action ? DIM_BUT_UNDO : "opacity-60"} ${part.spareOf ? SPARE_RING : ""}`}>
@@ -241,7 +248,7 @@ function MadePartCard({
             </>
           )}
         </div>
-        {part.note && !cloud && <NoteCloud note={part.note} raised={!statusButton} />}
+        {part.note && !cloud && <NoteCloud note={isSentBack(part) ? sentBackNote(part.note) : part.note} photo={photo && <PhotoButton url={photo} />} raised={!statusButton} />}
         {work && !post && !onCheck && qaPrompt}
         {/* Along the picture's bottom (Harel, 2026-12-27): the status, between − and + where the card
             counts, else beside Suggest, the version tag and a narrow card's Download (globals.css .dl-narrow). */}

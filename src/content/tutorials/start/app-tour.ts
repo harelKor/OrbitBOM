@@ -41,9 +41,9 @@ export default tutorial({
   ],
   open: { href: "/", label: "Open Home" },
   help: ["/"],
-  intro: `OrbitParts is team 1690's app for the robot's parts: the **BOM** (every part of the robot, from Onshape), making parts (**To Fab**), buying parts (**Orders**), the shop's shelf (**Inventory**) and the robot in 3D (**CAD**).
+  intro: `OrbitParts is team 1690's app for the robot's parts: the **BOM** (every part of the robot, from Onshape), making parts (**Shop Fab**), buying parts (**Orders**), the shop's shelf (**Inventory**) and the robot in 3D (**CAD**).
 
-Every page has the same frame: a blue **top bar**, the **pages** panel on the left and the **robots** panel on the right.`,
+Every page has the same frame: a blue **top bar**, the **pages** panel on the left and the **projects** panel on the right.`,
   steps: [
     {
       title: "Home: big tiles",
@@ -64,7 +64,14 @@ Tap a tile to go there.`,
       title: "The pages panel (left)",
       body: `The ☰ button at the top left opens the **pages** panel. On a PC it stays open beside the page; on a phone it slides over it.
 
-From the top: **Home**, **Robot Dashboard**, **Shop Fab**, **3D Printing**, **Factory Fab**, **Orders**, **Inventory**, **CAD**, **Assembly**, **AI review** and **AI logs**. The small arrows open a page's list (machines, printers, order lists, inventory categories). Numbers show how many parts wait there.
+On top are **Home**, **Robot Dashboard** and **Inventory**. The rest is in groups; tap a group's name to open or close it (the other team's starts closed):
+
+- **Make**: Shop Fab, 3D Printing and Factory Fab.
+- **Stock & orders**: Orders, Robot inventory and Lent items.
+- **Design**: CAD, AI review and AI logs.
+- **Robot**: Assembly and Pit, with **Wiring** once the robot has one and **Issues** once it drives.
+
+The small arrows open a page's list (machines, printers, order lists, inventory categories). Numbers show how many parts wait there.
 
 At the bottom: **Tutorials**, **Members** and **Profile** (your name and **Sign out** are there). A link that glows has new parts you haven't looked at yet.`,
       video: "app-tour/2",
@@ -103,6 +110,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
 
 - ☰: the pages panel.
 - The **search box**: finds parts, inventory items, pages and tutorials (on a phone, tap the 🔍 button). See [Search and keyboard shortcuts](/tutorials/start/search-and-shortcuts).
+- **Scan**: point the camera at a part, a sticker or a drawer's code to find it. See [Scan a part with the camera](/tutorials/inventory/scan-item).
 - **Undo** and **Redo**: take back your last change. See [Undo a mistake](/tutorials/start/undo-and-recent-actions).
 - **?**: help for the page you're on.
 - **Edit | CAD | Build**: only admins see this; it switches their mode. See [Your team and mode](/tutorials/start/modes-and-teams).

@@ -93,6 +93,18 @@ else
       expect(await issueRow(id)).toMatchObject({ fix: "repair", taken: [] });
     });
 
+    it("a spare of another version than the robot's part is shown, never taken", async () => {
+      const snap = (shapeSig: string) => ({ name: "Plate", quantity: 4, material: "6061 5mm", thumbnailRev: null, shapeSig, studio: null, onshapePartId: null, flatPartId: null, versionLabel: null, versionName: null, status: "Released", at: "2027-01-01T10:00:00Z" });
+      const was = [await partRow(plate.id), await partRow(spare.id)].map((p) => p.releasedSnapshot);
+      await db.update(parts).set({ releasedSnapshot: snap("new") }).where(eq(parts.id, plate.id));
+      await db.update(parts).set({ releasedSnapshot: snap("old") }).where(eq(parts.id, spare.id));
+      expect(await issues.inPlaceOf(await partRow(plate.id), "build")).toMatchObject({ spares: 0, wrongSpares: 2 });
+      await refused(issues.createIssue(me, "build", { ...base, fix: "spare" }), /enough/);
+      expect((await partRow(spare.id)).inRobot).toBe(0);
+      await db.update(parts).set({ releasedSnapshot: was[0] }).where(eq(parts.id, plate.id));
+      await db.update(parts).set({ releasedSnapshot: was[1] }).where(eq(parts.id, spare.id));
+    });
+
     it("a new one is released as a copy; Fixed waits for it, then puts both counts right once", async () => {
       const { id } = await issues.createIssue(me, "build", { ...base, quantity: 2, fix: "make" });
       const issue = await issueRow(id);
@@ -150,6 +162,9 @@ else
       expect((await issueRow(id)).state).toBe("open");
       const closing = { causeKind: "weak" as const, cause: "Too thin", change: "stronger" as const, lesson: "5 mm" };
       await refused(issues.closeIssue(me, "cad", id, closing), /Fixed first/);
+      // A used spare nobody mentioned would still count as ready.
+      await refused(issues.markIssueFixed(me, "build", id), /in its place/);
+      await issues.setIssueFix(me, "build", id, "repair");
       await issues.markIssueFixed(me, "build", id);
       await refused(issues.closeIssue(me, "build", id, closing), /CAD/);
       await refused(issues.closeIssue(me, "cad", id, { ...closing, causeKind: null }), /why/);
@@ -185,6 +200,9 @@ else
       const [worst] = await brokenParts(year);
       expect(worst).toMatchObject({ partName: "Plate", times: broke.length, robotIds: [a.id] });
       expect(worst.partIds).toEqual([plate.id]);
+      // A bought part's spares are the shelf's, less what systems hold.
+      expect((await noSpareLeft(year)).map((p) => p.partName)).not.toContain(`Bearing ${tag}`);
+      await db.update(inventoryItems).set({ inStock: 2 }).where(eq(inventoryItems.id, item.id));
       const none = (await noSpareLeft(year)).map((p) => p.partName);
       expect(none.includes("Plate")).toBe(worst.sparesLeft === 0);
       expect(none).toContain(`Bearing ${tag}`);

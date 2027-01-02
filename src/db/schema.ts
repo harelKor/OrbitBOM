@@ -57,6 +57,10 @@ export const members = pgTable("members", {
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   avatarUrl: text("avatar_url"),
+  // A picture the team gave them (Harel, 2027-01-02): a small square photo in R2 (members/photos/…).
+  // `avatar_url` then points at it (lib/members/photo.ts) and their Google picture waits here.
+  photoKey: text("photo_key"),
+  googlePicture: text("google_picture"),
   isAdmin: boolean("is_admin").notNull().default(false),
   onshapeConnected: boolean("onshape_connected").notNull().default(false),
   // An admin's connected account that members without one use for files, shapes and batch layouts
@@ -479,12 +483,17 @@ export const parts = pgTable(
     // or Post Processing, a printer's or factory's Released, COTS Released or Order List. Members
     // who haven't opened that page since see it glow (Harel, 2026-11-05).
     stageAt: timestamp("stage_at", { withTimezone: true }),
+    // When its status last changed, for the small date beside it on Shop Fab (Harel, 2027-01-02).
+    statusAt: timestamp("status_at", { withTimezone: true }),
 
     priority: priority("priority").notNull().default("normal"),
     deadline: date("deadline"),
     designerName: text("designer_name"),
     fabricators: jsonb("fabricators").$type<Record<string, string>>().notNull().default({}),
     note: text("note"),
+    // A photo sent with why it went to Reproduction or Secondary Production (Harel, 2027-01-02): R2 key
+    // notes/photos/<uuid>.jpg. Goes with the note.
+    notePhoto: text("note_photo"),
     estMinutes: integer("est_minutes"),
     actualMinutes: integer("actual_minutes"),
 
@@ -798,6 +807,25 @@ export const qaChecks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("qa_checks_part_idx").on(t.partId, t.createdAt)],
+);
+
+// Find it (Harel, 2027-01-02, lib/find/find.ts): a member's round of the day's items on the shop map.
+// `answers`: the place tapped for each item, in the day's order; the points are counted on the server.
+export const findPlays = pgTable(
+  "find_plays",
+  {
+    id: id(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    day: date("day").notNull(), // the day in Israel
+    answers: jsonb("answers").$type<{ item: string; place: string | null }[]>().notNull(),
+    points: integer("points").notNull(),
+    outOf: integer("out_of").notNull(),
+    seconds: integer("seconds").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("find_plays_member_day_uq").on(t.memberId, t.day), index("find_plays_day_idx").on(t.day)],
 );
 
 // The release checklist's ticks (Harel, 2026-12-22, src/config/checklists.ts): each line once per

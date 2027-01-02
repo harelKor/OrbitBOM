@@ -11,9 +11,10 @@ export type PartEventRow = StatusInput & {
   displayName: string | null;
   onshapeName: string | null;
   removedFromCadAt?: Date | null;
+  spareOf?: string | null;
 };
 
-export type PartEvent = { kind: "qa" | "arrived" | "order"; partId: string; systemId: string | null; robotId: string | null; name: string };
+export type PartEvent = { kind: "qa" | "arrived" | "order" | "spare"; partId: string; systemId: string | null; robotId: string | null; name: string };
 
 // Still on its way: an order that reaches Arrived or In Stock from one of these has arrived.
 const ON_ORDER: CotsStatusName[] = ["In Order List", "Seen", "In Route"];
@@ -30,5 +31,8 @@ export function partEvents(before: PartEventRow, after: PartEventRow, { counted 
   // A bought part just released: it waits on the Orders page to be ordered.
   if (isBought(after) && isBought(before) && orderStatus(after) === COTS_RELEASED && orderStatus(before) !== COTS_RELEASED) out.push({ kind: "order", ...base });
   if (!counted && isBought(after) && isBought(before) && HERE.includes(orderStatus(after)) && ON_ORDER.includes(orderStatus(before))) out.push({ kind: "arrived", ...base });
+  // A copy made for a broken robot may be waited for (Robot issues): once it's past QA.
+  const inStock = (p: PartEventRow) => computeStatus(p) === "In Stock";
+  if (after.spareOf && inStock(after) && !inStock(before)) out.push({ kind: "spare", ...base });
   return out;
 }

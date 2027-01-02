@@ -37,7 +37,7 @@ export default tutorial({
     "switch mode",
   ],
   open: { href: "/profile", label: "See your team on Profile" },
-  intro: `Everyone on the team can look at everything. What you can **change** depends on your **team**, which an admin sets. Admins have one more switch, the **mode**, to see the app the way each team sees it.`,
+  intro: `Everyone can look at the projects they work on, and at all of Orders and Inventory. On the Build Team that's the team's own project; another one opens when you press **Request access** and an admin approves. What you can **change** depends on your **team**, which an admin sets. Admins have one more switch, the **mode**, to see the app the way each team sees it.`,
   steps: [
     {
       title: "Sign in and get approved",
@@ -50,7 +50,7 @@ The first time, you see **Waiting for approval**: an admin has to let you in on 
     },
     {
       title: "Read-only until you're on a team",
-      body: `Once you're in, you can open every page, but until an admin puts you on a team the app is **read-only**. A note at the top of the pages says so: *You can look but not change anything yet*.
+      body: `Once you're in, you can look around, but until an admin puts you on a team the app is **read-only**. A note at the top of the pages says so: *You can look but not change anything yet*.
 
 Check your team on **Profile** (bottom of the left panel): it shows **Build Team**, **CAD Team** or **Unassigned**. Only an admin can change it, on **Members**.`,
       video: "modes-and-teams/2",

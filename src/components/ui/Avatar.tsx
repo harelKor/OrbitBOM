@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-// A member's picture beside their name (Harel, 2026-12-31): their Google picture, else their
+// A member's picture beside their name (Harel, 2026-12-31): the one the team gave them or their Google one, else their
 // initials on a colour of their own. `src` when the page has it; otherwise looked up by name from
 // /api/members/pictures, asked once per page load and shared by every avatar.
 let people: Promise<Map<string, string | null>> | null = null;
@@ -25,7 +25,7 @@ export const initials = (name: string) =>
 
 export function Avatar({ name, src, size = 24, className = "" }: { name: string; src?: string | null; size?: number; className?: string }) {
   const [looked, setLooked] = useState<string | null | undefined>(undefined);
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | null>(null); // the picture that failed; a new one gets its try
   useEffect(() => {
     if (src !== undefined) return;
     let live = true;
@@ -36,9 +36,9 @@ export function Avatar({ name, src, size = 24, className = "" }: { name: string;
   }, [name, src]);
   const found = src !== undefined ? src : looked;
   const box = { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) };
-  if (found && !broken)
+  if (found && broken !== found)
     // eslint-disable-next-line @next/next/no-img-element -- Google's picture links, not optimisable
-    return <img src={found} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(true)} className={`inline-block shrink-0 rounded-full object-cover ring-1 ring-black/10 ${className}`} style={box} />;
+    return <img src={found} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setBroken(found)} className={`inline-block shrink-0 rounded-full object-cover ring-1 ring-black/10 ${className}`} style={box} />;
   return (
     <span aria-hidden translate="no" className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white ring-1 ring-black/10 ${className}`} style={{ ...box, background: `oklch(0.55 0.15 ${hueOf(name)})` }}>
       {initials(name)}

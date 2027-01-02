@@ -167,7 +167,7 @@ export function FactoryView({
               area={area}
               machine={factory}
               part={p}
-              onPick={(s, note) => save([p.id], { status: s as PartChanges["status"], ...(note !== undefined && { note }) })}
+              onPick={(s, why) => save([p.id], { status: s as PartChanges["status"], ...why })}
             />
           }
         />

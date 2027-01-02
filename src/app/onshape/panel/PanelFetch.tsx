@@ -23,6 +23,17 @@ if (typeof window !== "undefined" && !(window.fetch as Patched).orbitPanel) {
   const patched: Patched = (input, init) => original(rewrite(input), init);
   patched.orbitPanel = true;
   window.fetch = patched;
+  // A picture asks by its address, not through fetch: one that was refused is asked for again the panel's way.
+  addEventListener(
+    "error",
+    (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      const via = rewrite(img.src);
+      if (typeof via === "string" && via !== img.src) img.src = via;
+    },
+    true,
+  );
 }
 
 export function PanelFetch() {

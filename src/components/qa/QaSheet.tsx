@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { partPicture, type CardPart } from "@/components/bom/types";
 import { FileView } from "@/components/drawing/DrawingPreview";
+import { PlaceMarks } from "@/components/drawing/PlaceMarks";
 import { ZoomStage } from "@/components/drawing/ZoomStage";
 import { drawingFromResponse, fetchDrawing, type DrawingResponse } from "@/lib/drawing/download";
 import { drawingSvg } from "@/lib/drawing/svg";
@@ -105,14 +106,7 @@ export function QaSheet({
           >
             <div ref={sheet} role="img" aria-label={`Drawing of ${title}`} className="h-full w-full [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
             {place && (
-              <svg viewBox={`0 0 ${drawing.sheet.w} ${drawing.sheet.h}`} className="pointer-events-none absolute inset-0 h-full w-full" fill="#1e40ff" fillOpacity={0.16} stroke="#1e40ff" strokeWidth={0.6}>
-                {place.boxes.map((b, i) => (
-                  <rect key={i} x={b.x0 - 1.5} y={b.y0 - 1.2} width={b.x1 - b.x0 + 3} height={b.y1 - b.y0 + 2.4} rx={1} />
-                ))}
-                {place.holes.map((h, i) => (
-                  <circle key={i} cx={h.at[0]} cy={h.at[1]} r={h.r + 1.2} />
-                ))}
-              </svg>
+              <PlaceMarks place={place} sheet={drawing.sheet} />
             )}
           </div>
         </ZoomStage>

@@ -5,6 +5,7 @@
 // Hebrew mode finds it; names are team data.
 
 import { onShelf, whereUnits, type WhereLine } from "@/lib/inventory/whereUnits";
+import { OutButton } from "./OutButton";
 import type { Item } from "./types";
 
 const LABEL: Record<Exclude<WhereLine["kind"], "system">, string> = {
@@ -21,6 +22,7 @@ export function WhereUnits({ item, nearest, onOpen, className = "" }: { item: It
   if (onShelf(item) > 0) return null;
   const lines = whereUnits(item);
   const near = lines.length ? [] : (nearest ?? []);
+  const coming = !!item.openOrder || lines.some((l) => l.kind === "order" || l.kind === "route" || l.kind === "arrived");
   return (
     <div className={`space-y-1 text-sm ${className}`}>
       {lines.length > 0 ? (
@@ -45,6 +47,7 @@ export function WhereUnits({ item, nearest, onOpen, className = "" }: { item: It
       ) : (
         <p className="font-semibold text-bad">{"None anywhere: not with a system, lent or on order."}</p>
       )}
+      {!coming && !item.station && <OutButton itemId={item.id} left={0} />}
       {near.length > 0 && (
         <div className="space-y-1 pt-1">
           <p className="text-muted">{"Nearest sizes on the shelf:"}</p>

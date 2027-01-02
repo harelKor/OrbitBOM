@@ -15,6 +15,8 @@ import { linkTargets, useFitItems, useOpenFitLink } from "./fit";
 import { syncOnshapeDrawings } from "./syncOnshape";
 import { LazyDrawingEditor as DrawingEditor } from "./LazyDrawingEditor";
 import { Notice } from "@/components/ui/Notice";
+import { usePhone } from "@/components/ui/usePhone";
+import { SheetWalk } from "./SheetWalk";
 import { ZoomStage } from "./ZoomStage";
 import { askConfirm } from "@/components/ui/useConfirm";
 
@@ -65,6 +67,7 @@ export function DrawingPreview({
   const router = useRouter();
   const canDraw = useCan("draw");
   const canWork = useCan("work");
+  const phone = usePhone();
   // After release the shop sees the drawing as released (plan/drawing-lock.md); "See the new
   // drawing" shows CAD's working copy instead, to read only.
   const [showNew, setShowNew] = useState(false);
@@ -202,6 +205,16 @@ export function DrawingPreview({
       </div>
     ) : null;
 
+  const sheet = svg && (
+    <div
+      role="img"
+      aria-label={`Drawing of ${title}`}
+      onClick={(e) => openFitLink.fromTarget(e.target)}
+      className="h-full w-full select-none overflow-hidden rounded-md border border-line bg-white [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+
   return createPortal(
     <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
       <Dialog open onClose={onClose} title={`Drawing · ${title}`} actions={actions} width="w-[min(90rem,calc(100vw-2rem))]">
@@ -249,33 +262,34 @@ export function DrawingPreview({
           <Notice tone="warning" className="mb-2">The overall sizes here differ from the 3D model&apos;s. Check them.</Notice>
         )}
         {source === "app" && data?.outdated && (
-          // At the machine this matters most: the part was changed after this drawing was made.
+          // At the machine this matters most: it isn't the shape the shop makes (outdated.ts). Whoever can't
+          // fix it is told what to do, not why (Harel, 2027-01-01).
+          !canDraw ? (
+          <Notice tone={data.oldViews ? "warning" : "error"} className="mb-2 font-semibold">
+            {data.oldViews ? "An added view here shows an older version of the part. Don't measure from that view." : "Stop: this drawing isn't the shape you're making. Ask the CAD team before you cut."}
+          </Notice>
+          ) : (
           <Notice tone="warning" className="mb-2">
             {data.oldViews ? "A view added to this drawing shows an older version of the part." : "The part changed in Onshape since this drawing was made, so it may be out of date."}
             {lock?.state === "locked"
               ? " It's locked as released: the CAD team can unlock it to update it."
-              : canDraw
-                ? data.oldViews
-                  ? " Press Edit, then Draw again."
-                  : " Regenerate it to update."
-                : data.oldViews
-                  ? " Ask the CAD team to draw it again."
-                  : " Ask the CAD team to regenerate it."}
+              : data.oldViews
+                ? " Press Edit, then Draw again."
+                : " Regenerate it to update."}
           </Notice>
+          )
         )}
         {source === "file" && file ? (
           <FileView key={file.id} file={file} title={title} />
         ) : source === "app" && svg && drawing ? (
-          // The whole sheet fits the window; the wheel zooms, drag pans.
-          <ZoomStage aspect={drawing.sheet.w / drawing.sheet.h} className="h-[calc(100dvh-9rem)] rounded-md">
-            <div
-              role="img"
-              aria-label={`Drawing of ${title}`}
-              onClick={(e) => openFitLink.fromTarget(e.target)}
-              className="h-full w-full select-none overflow-hidden rounded-md border border-line bg-white [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
-              dangerouslySetInnerHTML={{ __html: svg }}
-            />
-          </ZoomStage>
+          phone ? (
+            <SheetWalk key={data?.rev ?? ""} drawing={drawing}>{sheet}</SheetWalk>
+          ) : (
+            // The whole sheet fits the window; the wheel zooms, drag pans.
+            <ZoomStage aspect={drawing.sheet.w / drawing.sheet.h} controls className="h-[calc(100dvh-9rem)] rounded-md">
+              {sheet}
+            </ZoomStage>
+          )
         ) : (
           !error && <div className="skeleton aspect-[297/210] w-full rounded-md" />
         )}
@@ -313,7 +327,7 @@ export function FileView({ file, title, fill = false }: { file: DrawingFile; tit
   if (failed) return <p className="text-sm text-bad">Couldn&apos;t load {file.filename}.</p>;
   if (image) {
     return aspect ? (
-      <ZoomStage aspect={aspect} className={fill ? "h-full" : "h-[calc(100dvh-9rem)] rounded-md"}>
+      <ZoomStage aspect={aspect} controls className={fill ? "h-full" : "h-[calc(100dvh-9rem)] rounded-md"}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived R2 link */}
         <img src={src} alt={`Drawing of ${title}`} draggable={false} className="h-full w-full select-none rounded-md border border-line bg-white object-contain" />
       </ZoomStage>

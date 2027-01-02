@@ -23,6 +23,9 @@ import { settleSuggestedLink, suggestPickedParts } from "@/lib/review/review";
 import { refreshSystem } from "@/lib/sync/refresh";
 import { updateBomFromOnshape } from "@/lib/sync/updateBom";
 import { fileKeysFor } from "@/lib/storage/cleanup";
+import { checkUpload, PHOTO_MAX_BYTES, presignUpload, StorageNotConfiguredError } from "@/lib/storage/r2";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { startSize } from "@/lib/storage/uploads";
 import { deleteToTrash } from "@/lib/trash";
 import { CREATED } from "@/lib/parts/undo";
 import { dismissPart } from "@/lib/parts/dismiss";
@@ -32,6 +35,23 @@ import { isUuid } from "@/lib/uuid";
 import { getPart } from "@/lib/data/parts";
 
 export type ActionResult = { error?: string; message?: string };
+
+// A photo of why a part goes to Reproduction or Secondary Production: a presigned PUT for the browser's
+// shrunk JPEG, signed for its exact size. Whoever may set those statuses may take one.
+export async function startNotePhoto(size?: number): Promise<{ url: string; key: string } | { error: string }> {
+  const member = await requireCapability("work");
+  const sized = startSize(size, PHOTO_MAX_BYTES);
+  if ("error" in sized) return sized;
+  if (!(await takeUpload(member.id, sized.bytes))) return { error: UPLOAD_CAP_REACHED };
+  try {
+    const key = `notes/photos/${randomUUID()}.jpg`;
+    return { url: await presignUpload(key, sized.bytes), key };
+  } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return { error: err.message };
+    throw err;
+  }
+}
+const photoDenied = async (changes: PartChanges) => (changes.notePhoto ? checkUpload(changes.notePhoto, PHOTO_MAX_BYTES) : null);
 
 // A part's details window, opened in place from another page (an inventory item's Needed by).
 export async function loadPartWindow(partId: string) {
@@ -54,7 +74,7 @@ export async function updatePart(partId: string, changes: unknown, opts?: { quie
   const ids = isMergeId(partId) ? await expandMerges([partId]) : [partId];
   // The Release bar with one part (it alone sends ifUnreleased), else a part's own status menu,
   // where the CAD Team's Released goes through the release checklist.
-  const denied = (await statusChangeDenied(ids, parsed.data, { release: parsed.data.ifUnreleased ? "bar" : "menu" })) ?? (await spareDenied(ids, parsed.data));
+  const denied = (await statusChangeDenied(ids, parsed.data, { release: parsed.data.ifUnreleased ? "bar" : "menu" })) ?? (await spareDenied(ids, parsed.data)) ?? (await photoDenied(parsed.data));
   if (denied) return { error: denied };
   if (isMergeId(partId)) return updateMergedRow(partId.slice(MERGE_PREFIX.length), parsed.data, member.id);
   if (!isUuid(partId)) return { error: "Unknown part." };
@@ -247,7 +267,7 @@ export async function updateParts(ids: string[], changes: unknown): Promise<Acti
   const { member, error } = await checkCapability(partChangesCapability(parsed.data));
   if (error !== undefined) return { error };
   // The Release bar (it alone sends ifUnreleased) asks for the release checklist in every mode.
-  const denied = (await statusChangeDenied(partIds, parsed.data, parsed.data.ifUnreleased ? { release: "bar" } : {})) ?? (await spareDenied(partIds, parsed.data));
+  const denied = (await statusChangeDenied(partIds, parsed.data, parsed.data.ifUnreleased ? { release: "bar" } : {})) ?? (await spareDenied(partIds, parsed.data)) ?? (await photoDenied(parsed.data));
   if (denied) return { error: denied };
   const { message } = await applyMemberChanges(partIds.map((id) => ({ id, changes: parsed.data })), member.id);
   revalidatePath("/robots", "layout");

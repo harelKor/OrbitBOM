@@ -4,7 +4,7 @@ import { midStatus } from "@/config/statuses";
 import { useState } from "react";
 import { startQaPhoto } from "@/app/(app)/qa-actions";
 import { Dialog } from "@/components/Dialog";
-import { PhotoButtons } from "@/components/inventory/photo";
+import { NotePhotoPick, type TakenPhoto } from "@/components/inventory/photo";
 import { he } from "@/components/shell/Hebrew";
 import { Notice } from "@/components/ui/Notice";
 import { StepButton } from "@/components/ui/Stepper";
@@ -20,7 +20,8 @@ const failedNote = (l: QaLine) => `${he("Failed")}: ${l.text}${sizeOf(l) ? ` (${
 // how many pieces, and Confirm. From the Fail button ("ask") it isn't said yet how, so the two
 // ways stand in Confirm's place. A photo of what's wrong goes to the maker with it (Harel, 2026-12-31).
 export function FailWindow({ way, failed, pieces, pending, error, onClose, onSend }: { way: FailWay; failed: QaLine[]; pieces: PartQa["pieces"]; pending: boolean; error: string | null; onClose: () => void; onSend: (outcome: QaFailOutcome, note: string | null, bad: number, photo: string | null) => void }) {
-  const [photo, setPhoto] = useState<{ key: string; preview: string } | null>(null);
+  const [photo, setPhoto] = useState<TakenPhoto | null>(null);
+  const [sending, setSending] = useState(false);
   const [auto] = useState(() => failed.map(failedNote));
   const [note, setNote] = useState(() => (auto.length ? `${auto.join("\n")}\n` : ""));
   const [typed, setTyped] = useState(String(pieces.failed));
@@ -28,7 +29,7 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
   const bad = secondary ? pieces.count : Number(typed);
   const badOk = Number.isInteger(bad) && bad >= 1 && bad <= pieces.count;
   const setBad = (n: number) => setTyped(String(Math.min(Math.max(n, 1), pieces.count)));
-  const ready = !pending && badOk && (!!note.trim() || failed.length > 0);
+  const ready = !pending && !sending && badOk && (!!note.trim() || failed.length > 0);
   // The failed lines are saved as such: only what the checker wrote goes with them as the note.
   const send = (outcome: QaFailOutcome) =>
     onSend(
@@ -50,22 +51,7 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
           What&apos;s wrong
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={1500} dir="auto" placeholder="What's wrong, what to change" className="input mt-1 w-full resize-none text-base text-fg" />
         </label>
-        {photo ? (
-          <div className="relative w-fit">
-            {/* eslint-disable-next-line @next/next/no-img-element -- the phone's own picture */}
-            <img src={photo.preview} alt="" className="h-24 w-24 rounded-lg object-cover" />
-            <button
-              type="button"
-              aria-label="Remove photo"
-              onClick={() => setPhoto(null)}
-              className="press absolute -top-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-surface text-fg shadow-md active:scale-[0.98]"
-            >
-              ✕
-            </button>
-          </div>
-        ) : (
-          <PhotoButtons startUpload={startQaPhoto} onPhoto={setPhoto} />
-        )}
+        <NotePhotoPick photo={photo} onPhoto={setPhoto} startUpload={startQaPhoto} onBusy={setSending} />
         {secondary && <p className="text-sm text-muted">{pieces.count > 1 ? `All ${pieces.count} pieces. CAD changes the part, then releases it again.` : "CAD changes the part, then releases it again."}</p>}
         {!secondary && pieces.count > 1 && (
           <div className="flex items-center gap-2">

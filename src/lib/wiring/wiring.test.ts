@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { awgFor, wiringProblems } from "./check";
 import { smallWiring } from "./fixture";
 import { wiringData, wiringLines } from "./schema";
-import { allKeys, boxKey, cableKey, countDone, nextStep, stepKeys } from "./ticks";
+import { allKeys, boxKey, cableKey, countDone, isMade, madeKey, nextStep, stepKeys } from "./ticks";
 import { cableGroups, canLines, components, legs, pdpSides } from "./view";
 import { weighWiring } from "./weight";
 
@@ -57,6 +57,18 @@ describe("a robot's wiring", () => {
     expect(nextStep(data, done)).toBe(1);
     expect(countDone(allKeys(data), done)).toEqual({ done: 2, of: 7 });
     expect(nextStep(data, new Set(allKeys(data)))).toBeNull();
+    // After a step: past it, then round to one that was skipped; never the same one.
+    expect(nextStep(data, new Set(), 0)).toBe(1);
+    expect(nextStep(data, new Set(), data.steps.length - 1)).toBe(0);
+  });
+
+  it("a cable made on the bench isn't in the robot; one in the robot was made", () => {
+    const { data } = smallWiring();
+    const c = data.cables[0];
+    expect(isMade(c, new Set())).toBe(false);
+    expect(isMade(c, new Set([madeKey(c)]))).toBe(true);
+    expect(isMade(c, new Set([cableKey(c)]))).toBe(true);
+    expect(countDone(allKeys(data), new Set([madeKey(c)])).done).toBe(0);
   });
 
   it("lists every component with what goes to it", () => {

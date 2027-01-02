@@ -8,6 +8,8 @@ import { SHOP_MACHINES } from "@/config/machines";
 import { isTeam, type Team } from "@/config/teams";
 import { requireAdmin } from "@/lib/auth";
 import { approveJoinRequest, approveJoinRequests, INVITE_TTL_DAYS } from "@/lib/membership";
+import { afterResponse } from "@/lib/later";
+import { deleteObject } from "@/lib/storage/r2";
 import { signOutPanels } from "@/lib/panelLogin";
 import { endAccess, grantAccess } from "@/lib/projectAccess";
 import { RefusedError } from "@/lib/refused";
@@ -109,7 +111,8 @@ export async function removeMember(memberId: string) {
   const admin = await requireAdmin();
   if (memberId === admin.id) throw new RefusedError("You can't remove yourself.");
   const name = await nameOf(memberId);
-  await db.delete(schema.members).where(eq(schema.members.id, memberId));
+  const [gone] = await db.delete(schema.members).where(eq(schema.members.id, memberId)).returning({ photoKey: schema.members.photoKey });
+  if (gone?.photoKey) await afterResponse(() => deleteObject(gone.photoKey!));
   await logAdmin(admin.id, "Removed member", name);
   revalidatePath("/members");
 }

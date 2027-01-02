@@ -2,14 +2,15 @@ import "server-only";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { computeStatus } from "@/lib/status";
-import { categoryOf } from "@/lib/inventory/categories";
+import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { placeIndex, placeName } from "@/lib/inventory/places";
-import { correctQuery, searchRank } from "@/lib/inventory/searchWords";
+import { closeness, correctQuery, searchRank } from "@/lib/inventory/searchWords";
+import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery } from "./cache";
 import { listCategories } from "./categories";
-import { itemThumbs } from "./inventory";
+import { itemThumbs, usageOf } from "./inventory";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 
@@ -23,6 +24,7 @@ export type SearchPart = { id: string; name: string; partNumber: string | null; 
 export type SearchItem = { id: string; name: string; inStock: number; place: string | null; thumbUrl: string | null };
 export type SearchResults = {
   meant?: string; // nothing matched what was typed: these are for this spelling instead
+  near?: boolean; // nothing has every word: these are the closest
   systems: { id: string; name: string; robotId: string; robotName: string }[];
   bom: { robotId: string; robotName: string; systemId: string; systemName: string; parts: SearchPart[]; more: number }[];
   inventory: { category: string; label: string; items: SearchItem[]; more: number }[];
@@ -76,7 +78,7 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     ),
     cachedQuery(
       db
-        .select({ id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath, inStock: inventoryItems.inStock, locationId: inventoryItems.locationId, aliases: inventoryItems.aliases, specs: inventoryItems.specs })
+        .select({ id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath, inStock: inventoryItems.inStock, locationId: inventoryItems.locationId, aliases: inventoryItems.aliases, specs: inventoryItems.specs, cotsLinks: inventoryItems.cotsLinks })
         .from(inventoryItems),
       ["inventory_items"],
     ),
@@ -94,32 +96,41 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
   ]);
   const places = placeIndex(placeRows);
 
-  const partsFor = (q: string) => partRows
-    .map((r) => {
-      const name = r.part.displayName ?? r.part.onshapeName ?? "Unnamed part";
-      const rank = Math.max(searchRank(name, q), searchRank([name, r.part.onshapeName, r.part.partNumber, r.part.material].filter(Boolean).join(" "), q) && 1);
-      return { ...r, name, rank };
-    })
-    .filter((h) => h.rank > 0);
-  const itemsFor = (q: string) => itemRows
-    .map((i) => {
-      const rank = Math.max(searchRank(i.name, q), searchRank([i.name, ...i.aliases, ...Object.values(i.specs ?? {})].join(" "), q) && 1);
-      return { ...i, cat: categoryOf(i, categories), rank };
-    })
-    .filter((h) => h.rank > 0);
+  const label = new Map(categories.map((c) => [c.id, c.label]));
+  // A name that answers comes first; the rest of what's known about it (material, specs, and for an item its
+  // category, place and shop) finds it lower down. A part's system only joins words of its own ("shooter bearing").
+  const many = typed.trim().includes(" ");
+  const partRead = partRows.map((r) => {
+    const name = r.part.displayName ?? r.part.onshapeName ?? "Unnamed part";
+    return { ...r, name, text: [name, r.part.onshapeName, r.part.partNumber, r.part.material, many && r.systemName].filter(Boolean).join(" ") };
+  });
+  const itemRead = itemRows.map((i) => {
+    const cat = categoryOf(i, categories);
+    return { ...i, cat, text: [i.name, ...i.aliases, ...Object.values(i.specs ?? {}), label.get(cat), placeName(i.locationId, places), ...i.cotsLinks.map((l) => l.site)].filter(Boolean).join(" ") };
+  });
+  const answer = <T extends { name: string; text: string }>(rows: T[], q: string) =>
+    rows.map((r) => ({ ...r, rank: Math.max(searchRank(r.name, q), searchRank(r.text, q) && 1) })).filter((h) => h.rank > 0);
 
   const systemHits = systemRows
     .map((s) => ({ ...s, rank: searchRank(s.name, typed) }))
     .filter((s) => s.rank > 0)
     .sort((a, b) => b.rank - a.rank)
     .slice(0, PER_SECTION);
-  let partHits = partsFor(typed);
-  let itemHits = itemsFor(typed);
+  let partHits = answer(partRead, typed);
+  let itemHits = answer(itemRead, typed);
   let meant: string | null = null;
+  let near = false;
   if (!partHits.length && !itemHits.length && !systemHits.length) {
     meant = correctQuery(typed, [...partRows.map((r) => r.part.displayName ?? r.part.onshapeName ?? ""), ...itemRows.map((i) => [i.name, ...i.aliases].join(" "))]);
-    if (meant) [partHits, itemHits] = [partsFor(meant), itemsFor(meant)];
-    if (!partHits.length && !itemHits.length) meant = null;
+    if (meant) [partHits, itemHits] = [answer(partRead, meant), answer(itemRead, meant)];
+    if (!partHits.length && !itemHits.length) {
+      const close = <T extends { text: string }>(rows: T[]) => rows.map((r) => ({ ...r, rank: closeness(r.text, meant ?? typed) })).filter((h) => h.rank > 0);
+      const [nearParts, nearItems] = [close(partRead), close(itemRead)];
+      const best = Math.max(0, ...[...nearParts, ...nearItems].map((h) => h.rank));
+      [partHits, itemHits] = [nearParts.filter((h) => h.rank === best), nearItems.filter((h) => h.rank === best)];
+      near = best > 0;
+      meant = null;
+    }
   }
 
   const bomSections = sections(partHits, (h) => h.systemId);
@@ -130,10 +141,13 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     Promise.all(shownParts.map(async (h) => [h.part.id, h.part.thumbnailRev ? await imageUrl(thumbKey(h.part.id, h.part.thumbnailRev)) : null] as const)).then((e) => new Map(e)),
     itemThumbs(shownItems, categories),
   ]);
-  const label = new Map(categories.map((c) => [c.id, c.label]));
+  // What's there to take, as the item's window says it: not what systems hold (2027-01-01).
+  const { usage } = await usageOf(shownItems.map((i) => i.id));
+  const shelf = (i: (typeof shownItems)[number]) => (getCategory(categories, i.cat)?.sheet ? i.inStock : leftOnShelf({ inStock: i.inStock, usage: usage.get(i.id) }));
 
   return {
     ...(meant && { meant }),
+    ...(near && { near }),
     systems: systemHits.map(({ id, name, robotId, robotName }) => ({ id, name, robotId, robotName })),
     bom: bomSections.map((list) => ({
       robotId: list[0].robotId,
@@ -146,7 +160,7 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     inventory: itemSections.map((list) => ({
       category: list[0].cat,
       label: label.get(list[0].cat) ?? "Other",
-      items: list.slice(0, PER_SECTION).map((h) => ({ id: h.id, name: h.name, inStock: h.inStock, place: placeName(h.locationId, places), thumbUrl: itemPics.get(h.id) ?? null })),
+      items: list.slice(0, PER_SECTION).map((h) => ({ id: h.id, name: h.name, inStock: shelf(h), place: placeName(h.locationId, places), thumbUrl: itemPics.get(h.id) ?? null })),
       more: Math.max(0, list.length - PER_SECTION),
     })),
   };

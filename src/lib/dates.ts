@@ -17,6 +17,17 @@ export function shortDay(at: Date | string, zone: string | undefined = TEAM_ZONE
   return `${d.day} ${MONTHS[d.month - 1]}${d.year === partsOf(now, zone).year ? "" : ` ${d.year}`}`;
 }
 
+// "29/12": a batch card's dates, as the shop writes them (Harel, 2027-01-02). The year and the hour are in
+// what a press opens (`slashDayTime`: "29/12/2026, 14:05").
+export function slashDay(at: Date | string, zone: string | undefined = TEAM_ZONE): string {
+  const d = partsOf(new Date(at), zone);
+  return `${d.day}/${d.month}`;
+}
+export function slashDayTime(at: Date | string, zone: string | undefined = TEAM_ZONE): string {
+  const d = partsOf(new Date(at), zone);
+  return `${d.day}/${d.month}/${d.year}, ${d.time}`;
+}
+
 export const dayAndTime = (at: Date | string, zone: string | undefined = TEAM_ZONE, now: Date = new Date()): string => `${shortDay(at, zone, now)}, ${partsOf(new Date(at), zone).time}`;
 
 // "Mon 18 Jan 13:00": a saved integration's name (CAD page, Harel 2026-12-29).

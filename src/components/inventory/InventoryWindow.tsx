@@ -43,6 +43,7 @@ import { ItemHistory } from "./ItemHistory";
 import { usePhotoPicker } from "./photo";
 import { LocationPicker } from "./LocationPicker";
 import { SeasonTag } from "./SeasonTag";
+import { OutButton } from "./OutButton";
 import { TakeButton } from "./TakeWindow";
 import { NeededBy } from "./NeededBy";
 import { VariantDots, VariantsSection } from "./Variants";
@@ -641,6 +642,12 @@ export function ItemBody({
             )}
             {/* The shelf has none: where the units are, or the nearest sizes (Harel, 2026-12-31). */}
             {!item.variants?.length && <WhereUnits item={item} nearest={data?.nearest} onOpen={(id) => openItem(id)} />}
+            {/* The drawer is empty though the count says otherwise (Harel, 2027-01-01). */}
+            {!item.station && item.inStock - held > 0 && (
+              <div className="flex">
+                <OutButton itemId={item.id} left={item.inStock - held} onDone={onSaved} />
+              </div>
+            )}
             {(item.sheet || usage?.need || gap > 0) && (
               <div className="text-xs text-muted">
                 {/* Each its own text, or Hebrew mode can't find them. */}

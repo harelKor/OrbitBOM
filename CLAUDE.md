@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0164. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0166. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -319,7 +319,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status under its
   name, on the picture's bottom only in Work, and its Priority only while open.
 - Part cards (Harel, 2026-12-27): the status is on the picture's bottom, between − and + (`ThumbStatus`, `count-btn`), the count on the name's line;
-  "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed"; a note's cloud is one line with "…" until pressed (`NoteCloud`).
+  "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a cloud is one line with "…" until pressed (`NoteCloud`), and a part to make again (red, `MakeAgainCloud`) starts with the reason, never the status again (Harel, 2027-01-02; `sentBackNote` in `lib/parts/sentBackNote.ts`).
+  Reproduction / Secondary Production ask why (`StatusNoteDialog`, on a batch's menu too for the Build Team): `reason` joins each part's note on the server, a photo goes in `parts.note_photo` (`notes/photos/` in R2), opened by `PhotoButton` in the cloud through `/api/parts/<id>/note-photo`.
   "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
   A system page has no Ready QA section: those parts come first, each with a QA button (`qa/CardQa.tsx`).
 - Scan 2 (Harel, 2026-12-31: "even if it means redoing everything"; plan/scan-2.md): it measures the part, it doesn't guess from
@@ -379,6 +380,29 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`components/bom/types.ts`) give the item's name and picture, and the name (`ItemName`) opens the item's window; only order
   pages (`line` / `title`) link to the shop. "In Stock?" on a card is a cloud (`ShelfCoversPrompt` `cloud`). Add Manual Part's
   name box searches the inventory (`ItemSearch`, the shared `AddBox`: shelf, shops, Search the web; not Raw Stock): a picked or added item is the part, bought and linked. Sandbox `/dev/bought-parts`.
+- Build Team fixes (Harel, 2027-01-01: "start building"; no shifts or workload in the app):
+  Shelf: "We're out" (`OutButton`, `lib/inventory/out.ts` `runOut`) counts the drawer to 0 and orders at least one; Take works at 0 (asks the count
+  first). Search and Scan say what's on the shelf, not what systems hold. Every order made from Inventory pushes kind `order`.
+  Drawing on a phone: `SheetWalk.tsx` opens on a view and goes size by size (`lib/drawing/walk.ts`, pure); `ZoomStage`'s `controls` = + / − and double tap.
+  What a drawing asks of the maker (taps, fits, countersinks, both faces, the sizes QA checks) is `lib/drawing/jobs.ts`, read through
+  `GET /api/parts/jobs` (`useJobs`): Post Processing's chips, the Done window's "CAD checks", and "Before you press Start" on the CNC
+  (`fab/BeforeStart.tsx`: by itself after "I'm on it" only when the parts have something special).
+  Shop Fab: a part going on to its next machine says so with Undo and asks "In the Machining Box?"; To organise puts a whole drawer's parts away at once;
+  the Done window has "Not made, undo", and a laser part with a pocket left (`hasPocketLeft`) starts on P-P. In Work a finished
+  part or batch has one "Move stage" button (`StageButton`, Harel 2027-01-02) that opens it, never Move to QA / P-P first on the card.
+  Issues: a spare of another version is shown and never taken (`wrongSpares`), Fixed needs what went in its place, the new part's owner is told once it's In Stock.
+  Wiring: a cable made on the bench (`madeKey`) isn't one in the robot (`cableKey`). Pit: "came back" asks only for what was packed (`atStage`).
+- Members, dates, search, Find it (Harel, 2027-01-02):
+  `parts.status_at` = when the status last changed, set in `applyEachPartChanges` (and `orderRest.ts`): a new write of a status outside them sets it too.
+  Batch cards show days as "29/12" (`LocalTime` `slash`); `PressDate` / `StatusDate` in `BatchCard.tsx`, the latter only where the card has room.
+  Who released a part is on its 3D view (`bom/ReleasedBy.tsx`, `GET /api/parts/<id>/released-by`).
+  Members: one line a member (`MembersView.tsx`), everything about one in `MemberWindow.tsx`; a new per-member button goes there, never on the line. Stats are
+  pure in `lib/members/stats.ts`, read by `lib/data/memberStats.ts`: admins and mentors see everyone's, a member their own. Pictures: `members.photo_key` (R2, served by
+  `/api/members/<id>/photo`), else Google's; Add pictures matches files to names in both alphabets (`lib/members/nameMatch.ts`, sounds in `lib/search/sounds.ts`).
+  Never commit members' pictures or names.
+  Search: words are understood in `lib/inventory/searchWords.ts` (synonyms in both languages, units, fractions, sounds, wrong keyboard; no AI); a new team word goes in
+  its lists, with a line in its test. When nothing has all the words, the closest is shown and said so (`near`).
+  Find it (`/inventory/find`, `lib/find/find.ts` pure, `find_plays`): five items a day, the same for everyone; points are counted on the server.
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot
   3D view, From shelf, Inserted here) puts parts into the open Part Studio (one Derived feature per
   source Part Studio and version) or assembly (instances), always at an Onshape version
@@ -595,7 +619,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Commit windows warn of one name at two sizes (`sharedNames`), never block. Push: Ready QA goes to the system's own CAD members first,
   a failed QA to the maker. The font is Jost, Rubik only for Hebrew. The top search clears on another page.
 - Shop quick wins (Harel, 2026-12-30, from `plan/ideas-2026-12-30.md`'s first 12): Shop Fab Work keeps the screen on while the member makes
-  something; "+1 made" is its big button (`oneMore` in `fab/workModel.ts`, one part only); after All made / the last +1, `fab/DoneWindow.tsx`
+  something; "+1 made" is its big button (`oneMore` in `fab/workModel.ts`, a part made on its own, never a batch of several); after All made / the last +1, `fab/DoneWindow.tsx`
   asks where the parts go, their drawer and the offcut in one window (`doneSaves`, `offcutAfter`; Plan and the status menu keep the old
   windows). A sticker's page offers the next step (`lib/stickers/nextStep.ts`, at most 2, only while the shape is still right;
   `stickers/NextSteps.tsx`). Where an item is shows as its drawer's cropped photo (`map/PlacePicture.tsx`, `FindButton`'s `picture`). Scan

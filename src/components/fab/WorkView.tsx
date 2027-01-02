@@ -6,7 +6,7 @@ import { getMachine } from "@/config/machines";
 import { gatherMyBatches, startFabBatch, takeFabParts, updateGroup } from "@/app/(app)/groups/actions";
 import type { CardPart } from "@/components/bom/types";
 import { heldForQa } from "@/components/bom/heldForQa";
-import { wouldGoToQa } from "@/components/bom/MoveToQa";
+import { StageButton, wouldGoToQa } from "@/components/bom/MoveToQa";
 import { useMode } from "@/components/shell/ModeContext";
 import { useNothingText } from "@/components/shell/SearchStrip";
 import { pickableStatuses } from "@/components/shell/mode";
@@ -26,15 +26,17 @@ import { MachineBox, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { useWakeLock } from "@/components/assembly/useWakeLock";
 import { allMade, alsoHere, cantTake, type AlsoHere, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, oneMore, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
 
+const CNC = "cnc";
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
   robotId: string;
   me: string;
   save: Save;
   onMoved: (ids: string[]) => void; // after "I'm on it": the sheet's question follows
+  onStart: (ids: string[], auto: boolean) => void; // the CNC's "Before you press Start" (BeforeStart.tsx)
   // Parts held at their machine, made: the Done window asks where they go. `batch`: the card's, for its
   // offcut; `pick`: where they go unless changed there.
-  onAskQa: (ids: string[], batch: string | null, pick?: "qa" | "pp") => void;
+  onAskQa: (ids: string[], batch: string | null) => void;
   onUndo: (ids: string[]) => void; // back out of Ready for QA
 };
 type Cards = {
@@ -47,7 +49,7 @@ type Cards = {
 // `alsoOf`: the other parts of a card's material waiting at its machine, offered after "I'm on it" (alsoHere).
 const ActionContext = createContext<(Shared & { alsoOf: (w: Work) => AlsoHere[] }) | null>(null);
 
-const canStart = (mode: Parameters<typeof pickableStatuses>[0]) => {
+export const canStart = (mode: Parameters<typeof pickableStatuses>[0]) => {
   const statuses = pickableStatuses(mode);
   return mode !== "none" && (!statuses || statuses.includes(IN_PROCESS_STATUS));
 };
@@ -57,7 +59,7 @@ const machineLabel = (id: string) => getMachine(id)?.name ?? id;
 // Shop Fab for whoever makes the parts (Harel, 2026-12-25: "simple and quick"): machine boxes on top,
 // then what you're on, what is for you, and the machines picked. The cards are Plan's, picture first,
 // each with one big button for its next step. The materials of what is shown filter it (Harel, 2026-12-29).
-export function WorkView({ jobs, everyJob, machines, picked, given = null, all, robotId, me, save, onMoved, onAskQa, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
+export function WorkView({ jobs, everyJob, machines, picked, given = null, all, robotId, me, save, onMoved, onAskQa, onStart, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
   jobs: Work[];
   everyJob: Work[]; // the ones the page's filters hide too
   machines: string[];
@@ -106,7 +108,7 @@ export function WorkView({ jobs, everyJob, machines, picked, given = null, all, 
     every.current = everyJob;
   });
   const alsoOf = useCallback((w: Work) => (w.state === "waiting" ? alsoHere(w, every.current) : []), []);
-  const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onUndo, alsoOf]);
+  const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onStart, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onStart, onUndo, alsoOf]);
   // The linked batch starts open, in view.
   const holdsGiven = (list: Work[]) => (list.some((w) => w.key === given) ? given! : undefined);
   useEffect(() => {
@@ -217,8 +219,9 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
         corner: w.batch && w.owner === me && w.state === "making" && mode !== "none" && nothingMade(w) && <PutBack work={w} />,
         who: w.owner && w.owner !== me && (
           <>
-            <Avatar name={w.owner} size={16} className="mr-1 -ml-1 align-[-3px]" />
-            {w.state === "waiting" ? "For" : "On it:"} <bdi translate="no">{w.owner}</bdi>
+            {/* The name alone (Harel, 2027-01-02). The side margins follow the name's own direction. */}
+            <Avatar name={w.owner} size={16} className="-ms-1 me-1 align-[-3px]" />
+            <bdi translate="no">{w.owner}</bdi>
           </>
         ),
       }}
@@ -228,7 +231,7 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
 
 // The card's next step.
 function WorkAction({ work: w }: { work: Work }) {
-  const { robotId, me, save, onMoved, onAskQa, onUndo, alsoOf } = useContext(ActionContext)!;
+  const { robotId, me, save, onMoved, onAskQa, onStart, onUndo, alsoOf } = useContext(ActionContext)!;
   const { mode } = useMode();
   const canWork = canStart(mode);
   const [busy, startTransition] = useTransition();
@@ -254,6 +257,7 @@ function WorkAction({ work: w }: { work: Work }) {
       const r = await safeAction(() => (w.batch ? startFabBatch(w.batch.id, w.owner) : takeFabParts(robotId, ids, w.from?.id ?? null)));
       if (r.error) return toast(r.error, true);
       onMoved(ids);
+      if (w.machine === CNC) onStart(ids, true);
       if (also.length) offerOthers(robotId, also, onMoved);
     });
   };
@@ -307,23 +311,28 @@ function WorkAction({ work: w }: { work: Work }) {
         </button>
       </>
     ) : (
-      // Several parts still counted: each one's own "+" is in the open batch.
+      // A batch: each part's own "+" is in the open batch.
       <button type="button" className={`btn-primary ${big}`} onClick={made} disabled={busy}>
         All made
       </button>
     )
   ) : (
-    <>
-      <button type="button" className={`btn-primary ${big}`} onClick={() => onAskQa(held, w.batch?.id ?? null, "qa")}>
-        Move to QA
-      </button>
-      <button type="button" className={`btn ${big}`} onClick={() => onAskQa(held, w.batch?.id ?? null, "pp")}>
-        P-P first
-      </button>
-    </>
+    // One button: the window it opens has both ways, QA and P-P first (Harel, 2027-01-02).
+    <StageButton onClick={() => onAskQa(held, w.batch?.id ?? null)} />
   );
 
-  return buttons && <div className="space-y-1.5">{buttons}</div>;
+  return (
+    buttons && (
+      <div className="space-y-1.5">
+        {buttons}
+        {w.machine === CNC && w.state === "making" && mine && (
+          <button type="button" className="press min-h-9 w-full text-sm font-semibold text-accent hover:underline active:scale-[0.98] pointer-coarse:min-h-10" onClick={() => onStart(w.parts.map((p) => p.id), false)}>
+            Before Start
+          </button>
+        )}
+      </div>
+    )
+  );
 }
 
 // "I'm on it" took one card; the other waiting parts of its material come along with one press.

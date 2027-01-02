@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import { getMachine } from "@/config/machines";
 import { keepBatchOffcut, notOurBatchStock, sameBatchStock, shareBatchStock, takeBatchStock, undoBatchStock } from "@/app/(app)/groups/actions";
 import { Dialog } from "@/components/Dialog";
+import { OutButton } from "@/components/inventory/OutButton";
 import { FindButton } from "@/components/map/FindButton";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
@@ -137,6 +138,7 @@ export function BatchStockWindow({
         ) : (
           <Take
             data={data}
+            itemId={info.itemId}
             suggest={ask === "take" || !open}
             pending={pending}
             machines={machines}
@@ -167,6 +169,7 @@ function SameParts({ title, parts }: { title: string; parts: CardPart[] }) {
 
 function Take({
   data,
+  itemId,
   suggest,
   pending,
   machines,
@@ -176,6 +179,7 @@ function Take({
   onLater,
 }: {
   data: StockWindowData;
+  itemId: string;
   suggest: boolean;
   pending: boolean;
   machines: BatchName[];
@@ -267,6 +271,7 @@ function Take({
         {!showSizes && data.shelf.length > 0 && <button type="button" className={LINK} onClick={() => setMore(true)}>Other size</button>}
         {others.length > 0 && <button type="button" className={LINK} aria-expanded={sharing} onClick={() => setSharing(!sharing)}>Same sheet as another batch</button>}
         {onNotOurs && <button type="button" className={LINK} disabled={pending} onClick={onNotOurs}>Not from our shelf</button>}
+        <OutButton itemId={itemId} left={data.shelf.reduce((n, p) => n + p.count, 0)} className={LINK} onDone={onLater} />
         <button type="button" className={LINK} onClick={onLater}>Later</button>
       </div>
       {sharing && (

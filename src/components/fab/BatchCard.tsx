@@ -14,7 +14,7 @@ import { OptionList, Popover } from "@/components/bom/Popover";
 import { DIM_BUT_UNDO, StrikeLine, cadFormat, label as exportLabel } from "@/components/bom/PartCard";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
-import { asksWhy, pickableStatuses } from "@/components/shell/mode";
+import { asksWhy, NOTE_STATUSES, pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
@@ -22,6 +22,8 @@ import { buildTotal, hoursText } from "@/lib/print/build";
 import { notSavedMessage, safeAction } from "@/lib/safeAction";
 import { CutName, NAME_BOX } from "@/components/ui/CutName";
 import { LocalTime } from "@/components/ui/LocalTime";
+import { getStatus } from "@/config/statuses";
+import { textOn } from "@/components/bom/options";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { READY_STATUS, fabBatchProblems, isFabFinished } from "@/lib/fab";
@@ -38,6 +40,7 @@ import { collageGrid, placeOf, type Place } from "./collage";
 import { type FabLayout, BATCH_PRIORITIES, priorityColor, rank, DRAG_TYPE, batchStage, FINISHED_COLOR, type Batch, type DragLoad } from "./fabModel";
 import { fabOutdated } from "@/components/versions/FabChanged";
 import { printStickers, stickerIds } from "@/components/stickers/StickerHost";
+import { StatusNoteDialog } from "@/components/bom/fields";
 import { isSecondary, isSentBack } from "./SecondaryNotes";
 import { ASK_LABEL, BatchStockLines, type StockAsk } from "./BatchStockWindow";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
@@ -120,10 +123,11 @@ export function BatchCard({
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
   const worksFactory = useWorksFactory();
-  // Setting one status for the whole batch: Reproduction and Secondary Production need a reason
-  // per part, so both teams set those on each card; the Build Team picks from its own others.
+  // One status for the whole batch. Reproduction and Secondary Production ask the Build Team why once, and
+  // the reason joins each part's note (Harel, 2027-01-02); CAD sets them on each part.
   const { mode } = useMode();
-  const pickable = pickableStatuses(mode)?.filter((s) => !asksWhy(mode, s));
+  const pickable = pickableStatuses(mode);
+  const [asking, setAsking] = useState<string | null>(null);
   const section = useContext(OpenBatchContext);
   const [ownOpen, setOwnOpen] = useState(false);
   const open = section ? section.id === batch.id : ownOpen;
@@ -198,6 +202,8 @@ export function BatchCard({
   // Released P2+ / In Process 2+ are each part's own numbered status: not set for a whole batch.
   const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Batched" : statusLabel(s.name, batch.machine), color: s.color }));
   const thumbs = members.slice(0, 9);
+  // Parts to make again, in red on the picture: not when the batch's own status already says it (Harel, 2027-01-02).
+  const again = members.some(isSentBack) && !(shared && NOTE_STATUSES.includes(shared));
   // A part changed since it was released, or since the factory was sent its file.
   const changed = members.some(fabOutdated) || !!batch.sent?.lines.some((l) => l.changed);
   const came = batch.sent?.at ? cameOf(batch.sent) : null;
@@ -423,6 +429,7 @@ export function BatchCard({
       onPick={(v) => save(statusTargets, { status: v as StatusName })}
     />
   ) : (
+    <>
     <Popover locked={!edit || mode === "cad"} trigger={<StatusPill status={shared ?? "Mixed"} label={shared ? label(shared) : undefined} size={list ? "sm" : "md"} />}>
       {(close) => (
         <OptionList
@@ -431,13 +438,29 @@ export function BatchCard({
           placeholder="Set status for all…"
           onPick={(v) => {
             // Each part at its own process: a CNC batch's Released keeps the laser's count (audit 2026-11-25, FAB-2).
-            if (v) save(statusTargets, { status: v as StatusName, atProcess: true });
+            if (v && asksWhy(mode, v)) setAsking(v);
+            else if (v) save(statusTargets, { status: v as StatusName, atProcess: true });
             close();
           }}
         />
       )}
     </Popover>
+    {asking && (
+      <StatusNoteDialog
+        name={members.length === 1 ? partTitle(members[0]) : [material, machineName].filter(Boolean).join(" · ")}
+        status={asking}
+        onClose={() => setAsking(null)}
+        onConfirm={(why) => {
+          save(statusTargets, { status: asking as StatusName, ...why });
+          setAsking(null);
+        }}
+      />
+    )}
+    </>
   );
+  // When it came to that status, in the status's own colour, where the card has room (Harel, 2027-01-02).
+  const movedAt = shared && !cart ? latest(members.map((p) => p.statusAt)) : null;
+  const statusDate = shared && movedAt && <StatusDate at={movedAt} status={shared} label={label(shared)} />;
   // Only while the batch is open (Harel, 2026-12-27). A cart and a 3D printing pack have none.
   const prioritySelect = work || !open || cart || printPack ? null : (
     <select
@@ -748,7 +771,9 @@ export function BatchCard({
                 {pack ? (title ?? `${members.length} part${members.length === 1 ? "" : "s"}`) : material}
                 {!pack && machineName && ` · ${machineName}`}
               </CutName>
-              <BatchDate at={batch.createdAt} />
+              <span onClick={stop}>
+                <BatchDate at={batch.createdAt} />
+              </span>
             </span>
             {warn}
             {/* The downloads share this line, so machine and material get the row's full width. Only
@@ -761,6 +786,7 @@ export function BatchCard({
               {cart?.subtotal}
               <span onClick={stop}>{statusMenu}</span>
               {prioritySelect && <span onClick={stop}>{prioritySelect}</span>}
+              {statusDate}
               <span className="ml-auto flex shrink-0 items-center gap-1" onClick={stop}>
                 {downloadButtons}
               </span>
@@ -835,11 +861,17 @@ export function BatchCard({
               </span>
             )}
             {/* In Work the day only matters once it's done (Harel, 2026-12-31). */}
-            {(!work || stage === "finished") && <BatchDate at={batch.createdAt} overlay />}
+            {(!work || stage === "finished") && (
+              <span className="pointer-events-auto ml-auto" onClick={stop}>
+                <BatchDate at={batch.createdAt} overlay />
+              </span>
+            )}
+            {work && stage !== "finished" && statusDate}
           </div>
+          {!work && !buildButton && !changed && !again && statusDate && <span className="pointer-events-none absolute right-2 bottom-2 z-10 flex w-1/2">{statusDate}</span>}
           {/* On the picture's bottom only in Work (Harel, 2026-12-27); never dimmed, so a batch sent on can be called back. */}
           {work && (
-            <span data-undo="" className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-4rem)] min-w-0" onClick={stop}>
+            <span data-undo="" className="absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-4rem)] min-w-0 [&_*]:min-w-0" onClick={stop}>
               {statusMenu}
             </span>
           )}
@@ -859,14 +891,14 @@ export function BatchCard({
           {(changed || members.some(isSentBack)) && (
             <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1.5 bg-red-600 shadow-[0_0_8px_1px_rgba(220,38,38,0.5)] sm:hidden" />
           )}
-          {(changed || members.some(isSentBack)) && (
+          {(changed || again) && (
             <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work || build ? "bottom-12" : came ? "bottom-9" : "bottom-2"}`}>
               {changed && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
                 </span>
               )}
-              {members.some(isSentBack) && (
+              {again && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase" title="QA sent back a part in this batch: open the batch for its notes">
                   {members.some(isSecondary) ? "Secondary production" : "QA failed"}
                 </span>
@@ -1114,11 +1146,58 @@ export function GcodeRow({ batch }: { batch: Batch }) {
 // a frosted pill like the maker's, so it reads over any picture.
 export function BatchDate({ at, overlay = false }: { at: string; overlay?: boolean }) {
   return (
-    <span
-      title="Made on"
-      className={`shrink-0 text-[0.6875rem] font-semibold whitespace-nowrap text-muted tabular-nums ${overlay ? "ml-auto rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 shadow-sm backdrop-blur-md" : ""}`}
+    <PressDate at={at} says="Made on" className={`text-muted ${overlay ? "rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 shadow-sm backdrop-blur-md" : ""}`} />
+  );
+}
+
+// "29/12"; a press says what happened then and at what hour (Harel, 2027-01-02).
+function PressDate({ at, says, label, className, style }: { at: string; says: string; label?: string; className: string; style?: React.CSSProperties }) {
+  return (
+    <Popover
+      hideCaret
+      align="right"
+      width={196}
+      panelClassName="px-3 py-2"
+      triggerClassName="shrink-0 pointer-coarse:-my-2 pointer-coarse:py-2"
+      trigger={
+        <span title={says} className={`text-[0.6875rem] leading-4 font-semibold whitespace-nowrap tabular-nums ${className}`} style={style}>
+          <LocalTime at={at} style="slash" />
+        </span>
+      }
     >
-      <LocalTime at={at} style="day" />
+      {() => (
+        <div className="text-center text-sm">
+          <div className="text-muted">
+            <span>{says}</span>
+            {label && (
+              <>
+                {" "}
+                <b className="font-semibold text-fg">{label}</b>
+              </>
+            )}
+          </div>
+          <div className="font-semibold text-fg tabular-nums">
+            <LocalTime at={at} style="slashTime" />
+          </div>
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+const latest = (times: (Date | string | null | undefined)[]) => {
+  const n = Math.max(0, ...times.map((t) => (t ? new Date(t).getTime() : 0)));
+  return n ? new Date(n).toISOString() : null;
+};
+
+// The day a batch came to its status, in that status's colour. It takes only the room its row has left:
+// when the date doesn't fit it wraps below this one-line box, which hides it.
+function StatusDate({ at, status, label }: { at: string; status: string; label: string }) {
+  const color = getStatus(status)?.color ?? "#cbd5e1";
+  return (
+    <span className="pointer-events-auto flex h-5 min-w-0 flex-1 basis-0 flex-wrap items-center justify-end overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <span aria-hidden className="h-5 w-0" />
+      <PressDate at={at} says="Moved to" label={label} className="rounded-full px-2 py-0.5 shadow-sm" style={{ background: color, color: textOn(color) }} />
     </span>
   );
 }

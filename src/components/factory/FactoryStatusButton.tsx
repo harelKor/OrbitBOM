@@ -3,11 +3,11 @@
 import { useState } from "react";
 import type { FabArea } from "@/config/machines";
 import { getStatus, statusLabel } from "@/config/statuses";
-import { StatusNoteDialog } from "@/components/bom/fields";
+import { StatusNoteDialog, type SentBackWhy } from "@/components/bom/fields";
 import { textOn } from "@/components/bom/options";
 import { Popover } from "@/components/bom/Popover";
 import { ReleaseChecklist } from "@/components/bom/ReleaseChecklist";
-import type { CardPart } from "@/components/bom/types";
+import { partTitle, type CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
 import { asksWhy, NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
 
@@ -27,10 +27,10 @@ export function FactoryStatusButton({
   compact = false,
 }: {
   status: string | null;
-  onPick: (status: string, note?: string) => void;
+  onPick: (status: string, why?: SentBackWhy) => void;
   area: FabArea;
   machine: string;
-  part?: CardPart; // a single part's button, so Reproduction's reason can join its note
+  part?: CardPart; // a single part's button, whose Reproduction asks why
   count?: number; // how many parts the button sets (the checklist's count)
   compact?: boolean;
 }) {
@@ -98,12 +98,11 @@ export function FactoryStatusButton({
       )}
       {asking && part && (
         <StatusNoteDialog
-          part={part}
+          name={partTitle(part)}
           status={asking}
           onClose={() => setAsking(null)}
-          onConfirm={(reason) => {
-            const line = `${asking}: ${reason}`;
-            onPick(asking, (part.note?.trim() ? `${part.note.trim()}\n\n${line}` : line).slice(-2000));
+          onConfirm={(why) => {
+            onPick(asking, why);
             setAsking(null);
           }}
         />

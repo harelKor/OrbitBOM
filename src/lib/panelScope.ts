@@ -27,10 +27,11 @@ const PANEL_API: RegExp[] = [
   /^systems\/[\w-]+\/(part-data|preview|onshape-versions)$/,
   /^onshape\/(update-cost|sketches)$/,
   /^fab-now$/,
-  /^parts\/[\w-]+\/(model|flat|story|qa|collision|export|drawing|drawing\/body|drawing\/lock|drawing\/picture)$/,
+  /^parts\/[\w-]+\/(model|flat|story|qa|collision|export|released-by|note-photo|drawing|drawing\/body|drawing\/lock|drawing\/picture)$/,
   /^files\/[\w-]+$/,
   /^(materials|places|inventory\/search)$/,
   /^reads\/(loadPartWindow|inventoryPicker|partReviewState|partIssues|materialPopup|stickerDrafts|loadItemHistory|takeOptions)$/,
+  /^members\/[\w-]+\/photo$/,
   /^review-snips$/,
   /^client-error$/,
 ];

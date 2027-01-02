@@ -16,6 +16,8 @@ describe("panel cookie scope", () => {
     expect(panelApiTarget("/api/panel/x/fab-now")).toBe("/api/fab-now");
     expect(panelApiTarget("/api/panel/x/review-snips")).toBe("/api/review-snips");
     expect(panelApiTarget("/api/panel/x/parts/p1/story")).toBe("/api/parts/p1/story");
+    expect(panelApiTarget("/api/panel/x/parts/p1/note-photo")).toBe("/api/parts/p1/note-photo");
+    expect(panelApiTarget("/api/panel/x/parts/p1/released-by")).toBe("/api/parts/p1/released-by");
     expect(panelApiTarget("/api/panel/x/reads/loadPartWindow")).toBe("/api/reads/loadPartWindow");
     expect(panelApiTarget("/api/panel/x/client-error")).toBe("/api/client-error");
     for (const p of ["/api/panel/x/search", "/api/panel/x/parts/shapes", "/api/panel/x/reads/setupFactsOf", "/api/panel/x/members/team", "/api/panel/x/robots/r/design-check", "/api/panel/x/robots/../search", "/api/panel/x/mcp/t", "/api/panel/login"])

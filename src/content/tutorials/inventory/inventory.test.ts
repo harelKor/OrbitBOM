@@ -33,6 +33,8 @@ describe("inventory tutorials: search", () => {
     ["which pc has the rtx 3060", "pc-stations"],
     ["add a computer to the cad pc station", "pc-stations"],
     ["where is the scouting laptop", "pc-stations"],
+    ["lend a motor to another team", "lend-items"],
+    ["give back what we borrowed", "lend-items"],
   ])("“%s” → %s", (q, slug) => {
     expect(first(q)).toBe(slug);
   });
@@ -51,6 +53,8 @@ describe("inventory tutorials: the ? button", () => {
     [`/inventory/condition/${ID}`, "", "conditions-variants"],
     [`/inventory/item/${ID}`, "", "item-window"],
     ["/inventory/scan-test", "", "scan-item"],
+    ["/inventory/lending", "", "lend-items"],
+    ["/inventory/lending/pick", "?to=us", "lend-items"],
     [`/robots/${R}/inventory`, "", "robot-inventory"],
   ])("%s%s → %s", (path, search, slug) => {
     expect(topics.forPage(path, search)?.slug).toBe(slug);

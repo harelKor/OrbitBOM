@@ -22,7 +22,7 @@ import type { FabNow } from "@/lib/stickers/fabNow";
 import type { Verdict } from "@/lib/stickers/state";
 import { nextSteps, type NextStep } from "@/lib/stickers/nextStep";
 
-// Shop Fab Work's Move to QA and P-P first (a made part held at its machine).
+// The two ways Shop Fab Work's Move stage offers (a made part held at its machine).
 const TO_QA: PartChanges = { qaHeld: false };
 const TO_POST: PartChanges = { status: "Post Processing", atProcess: true };
 

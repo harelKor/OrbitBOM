@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 const MIN = 0.5;
 const MAX = 6;
+const CLOSER = 2.5; // a double tap, and back
 type View = { z: number; x: number; y: number }; // zoom, then pan in px from the fitted place
 
 // The drawing sheet fitted whole inside its box (no scrollbars), with wheel zoom toward the
@@ -12,8 +13,9 @@ type View = { z: number; x: number; y: number }; // zoom, then pan in px from th
 // (the shop reads drawings on phones). A drag that pans doesn't count as a click on the sheet.
 // A child that handles its own press (a note being dragged) stops the pointerdown from reaching here.
 // `show`: a part of the sheet to come closer to (0..1 of it); null goes back to all of it.
+// `controls`: + and − on it, and a double tap comes closer (reading a drawing, Harel 2027-01-01).
 type Part = { x0: number; y0: number; x1: number; y1: number };
-export function ZoomStage({ aspect, leftPan = true, className = "", show = null, children }: { aspect: number; leftPan?: boolean; className?: string; show?: Part | null; children: React.ReactNode }) {
+export function ZoomStage({ aspect, leftPan = true, className = "", show = null, controls = false, children }: { aspect: number; leftPan?: boolean; className?: string; show?: Part | null; controls?: boolean; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ w: number; h: number; W: number; H: number } | null>(null);
   const [view, setView] = useState<View>({ z: 1, x: 0, y: 0 });
@@ -25,6 +27,24 @@ export function ZoomStage({ aspect, leftPan = true, className = "", show = null,
   // pinch they make: the view and the two fingers' gap and midpoint when it started.
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ view: View; gap: number; mx: number; my: number } | null>(null);
+  const tap = useRef<{ x: number; y: number; t: number } | null>(null); // the last quick tap
+  const down = useRef<{ x: number; y: number; t: number } | null>(null);
+
+  // Zoom keeping the point under (x, y) of the screen where it is; no point = the middle of the box.
+  const zoomBy = (to: (z: number) => number, at?: { x: number; y: number }) => {
+    const el = box.current;
+    if (!el || !fit) return;
+    const r = el.getBoundingClientRect();
+    const cx = (at ? at.x - r.left : r.width / 2) - (r.width - fit.w) / 2;
+    const cy = (at ? at.y - r.top : r.height / 2) - (r.height - fit.h) / 2;
+    setGlide(true);
+    setView((v) => {
+      const z = Math.min(MAX, Math.max(MIN, to(v.z)));
+      const k = z / v.z;
+      return z === 1 && to(v.z) === 1 ? { z: 1, x: 0, y: 0 } : { z, x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k };
+    });
+  };
+  const closer = (at: { x: number; y: number }) => zoomBy((z) => (z < CLOSER - 0.1 ? CLOSER : 1), at);
 
   // The biggest sheet that fits the box.
   useEffect(() => {
@@ -106,6 +126,7 @@ export function ZoomStage({ aspect, leftPan = true, className = "", show = null,
   function onTouchDown(e: React.PointerEvent) {
     if (e.pointerType !== "touch") return;
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    down.current = touches.current.size === 1 ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
     if (touches.current.size !== 2) return;
     // A second finger: whatever the first one started (a pan, a note being dragged) gives way.
     pan.current = null;
@@ -136,6 +157,14 @@ export function ZoomStage({ aspect, leftPan = true, className = "", show = null,
     if (e.pointerType !== "touch") return;
     touches.current.delete(e.pointerId);
     if (touches.current.size < 2) pinch.current = null;
+    const from = down.current;
+    down.current = null;
+    if (!controls || e.type !== "pointerup" || !from || e.timeStamp - from.t > 300 || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10 || (e.target as Element).closest("button")) return;
+    const last = tap.current;
+    if (last && e.timeStamp - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+      tap.current = null;
+      closer({ x: e.clientX, y: e.clientY });
+    } else tap.current = { x: e.clientX, y: e.clientY, t: e.timeStamp };
   }
 
   function onPointerDown(e: React.PointerEvent) {
@@ -187,6 +216,15 @@ export function ZoomStage({ aspect, leftPan = true, className = "", show = null,
       {fit && (
         <div className={`shrink-0 origin-top-left ${glide ? "transition-transform duration-300 ease-out motion-reduce:transition-none" : ""}`} style={{ width: fit.w, height: fit.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
           {children}
+        </div>
+      )}
+      {controls && (
+        <div className="absolute bottom-3 left-3 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0D111A]/90 text-white shadow-lg">
+          {([["Zoom in", "+", 1.5], ["Zoom out", "−", 1 / 1.5]] as const).map(([name, sign, k]) => (
+            <button key={name} type="button" aria-label={name} onClick={() => zoomBy((z) => z * k)} className="press flex h-10 w-10 items-center justify-center text-xl font-bold active:scale-[0.98] pointer-coarse:h-11 pointer-coarse:w-11">
+              {sign}
+            </button>
+          ))}
         </div>
       )}
       {/* Not while it came closer by itself: nothing sits on the drawing then (Harel, 2026-12-27). */}

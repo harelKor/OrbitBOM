@@ -6,6 +6,7 @@ import { PRIORITIES } from "@/config/priorities";
 import { isCotsStatusName } from "@/config/cots";
 import { isPickableStatus } from "@/config/statuses";
 import { MAX_ADDED_PROCESSES } from "./changes";
+import { NOTE_PHOTO } from "@/lib/storage/uploads";
 import { KEPT_IN } from "./keptIn";
 
 const machineIds = MACHINES.map((m) => m.id) as [string, ...string[]];
@@ -53,6 +54,10 @@ export const partChangesSchema = z
     // Who made the part at each process: process1, process2, process3...
     fabricators: z.record(z.string().regex(/^process\d{1,2}$/), z.string().trim().max(200)),
     note: text,
+    // Why it goes to Reproduction or Secondary Production: joins the note it has when saved, so several parts
+    // can be sent back at once (lib/parts/sentBackNote.ts). Not a part field.
+    reason: z.string().trim().min(1).max(1000),
+    notePhoto: z.string().regex(NOTE_PHOTO, "That photo doesn't look right.").nullable(),
     estMinutes: minutes,
     actualMinutes: minutes,
     drawingUrl: z.url({ protocol: /^https?$/ }).nullable(),

@@ -12,6 +12,7 @@ import { normUrl } from "@/lib/inventory/match";
 import type { Offer } from "@/lib/inventory/productGroups";
 import { parseQuick } from "@/lib/inventory/quick";
 import { formatStock } from "@/lib/inventory/stock";
+import { onShelf } from "@/lib/inventory/whereUnits";
 import type { Recognized } from "@/lib/recognize/answer";
 import type { Draft } from "../ItemForm";
 import { TakeButton } from "../TakeWindow";
@@ -134,7 +135,7 @@ export function ScanResults({
               {/* eslint-disable-next-line @next/next/no-img-element -- R2 thumbnails */}
               {m.thumbUrl ? <img src={m.thumbUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="h-11 w-11 shrink-0 rounded-lg bg-line" />}
               <span translate="no" dir="auto" className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
-              <span className="shrink-0 text-sm tabular-nums text-muted">{`${formatStock(m.inStock, m.sheet)} ${m.sheet ? "sheets" : "in stock"}`}</span>
+              <span className="shrink-0 text-sm tabular-nums text-muted">{m.sheet ? `${formatStock(m.inStock, true)} sheets` : `${onShelf(m)} on the shelf`}</span>
             </button>
             {pick?.one ? (
               <OneButton one={pick.one} item={m} onRan={onAgain} className="btn-primary min-h-11 shrink-0 active:scale-[0.98]" />

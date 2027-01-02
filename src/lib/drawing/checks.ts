@@ -39,7 +39,7 @@ export function drawingKind(part: Pick<Part, "kind">, machines: string[]): Drawi
 // The line that stands for every item in `edits.look`: ticking it confirms them all (confirmLook).
 export const LOOK = "look";
 
-const COUNTERSINK = /c.?sink|countersunk|countersink|csk|שיקוע/i;
+export const COUNTERSINK = /c.?sink|countersunk|countersink|csk|שיקוע/i;
 
 // `extras`: the drawing's added views (section, back, side), whose dimensions and notes count as the
 // main views' do. Without them those are left out, as they can't be placed.

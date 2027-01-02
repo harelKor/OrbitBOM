@@ -194,15 +194,18 @@ describe("Shop Fab's Work mode", () => {
     expect(cantTake(buildWork([], [part("a")])[0])).toBeNull();
   });
 
-  // "+1 made" (Harel, 2026-12-30): the card's own "+", only while one part is still counted.
-  it("counts one more of the one part still being made", () => {
+  // "+1 made" (Harel, 2026-12-30): the card's own "+", only on a part made on its own.
+  it("counts one more of a part made on its own, never on a batch of several", () => {
     const [loose] = buildWork([], [part("a", on)]);
     expect(oneMore(loose)).toEqual({ part: loose.parts[0], changes: { add: { doneProcess1: 1 } } });
     const [two] = buildWork([batch("b")], [part("a", on, "b"), part("c", on, "b")]);
     expect(oneMore(two)).toBeNull();
-    // The other part is made and held for QA: only one is left to count.
+    // A part taken on its own is a batch of one.
+    const [own] = buildWork([batch("b")], [part("a", on, "b")]);
+    expect(oneMore(own)?.part.id).toBe("a");
+    // The other part is made and held for QA: still a batch (Harel, 2027-01-02).
     const [last] = buildWork([batch("b")], [part("a", { doneProcess1: 1, designState: null }, "b"), part("held", { doneProcess1: 2, designState: null, qaHeld: true }, "b")]);
-    expect(oneMore(last)?.part.id).toBe("a");
+    expect(oneMore(last)).toBeNull();
   });
 
   // The Done window (Harel, 2026-12-30): one window in place of Move to QA?, the QA drawer and the offcut.

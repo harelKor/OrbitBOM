@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { addPitTeamTools, closePitEvent, deletePitEvent, editPitEvent, tickPitLine } from "@/app/(app)/pit/actions";
 import { dayLabel } from "@/components/inventory/lending/dates";
+import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { usePermissions } from "@/components/shell/ModeContext";
 import { Icon } from "@/components/ui/Icon";
 import { PopupMenu } from "@/components/ui/PopupMenu";
@@ -14,7 +15,7 @@ import { askConfirm } from "@/components/ui/useConfirm";
 import { TOOL_SECTIONS } from "@/config/pitTools";
 import type { PitEvent, PitLine } from "@/lib/data/pit";
 import { STAGES, type PitList, type PitTick, type Stage } from "@/lib/pit/stages";
-import { bySection, finds, keyOf, nextLeft, ticked, typed, type PitRobot } from "@/lib/pit/view";
+import { atStage, bySection, finds, keyOf, nextLeft, ticked, typed, type PitRobot } from "@/lib/pit/view";
 import { safeAction } from "@/lib/safeAction";
 import { EventWindow } from "./EventWindow";
 import { LineWindow, refOf } from "./LineWindow";
@@ -32,12 +33,39 @@ const onWide = (changed: () => void) => {
   return () => m.removeEventListener("change", changed);
 };
 
+// What others packed meanwhile: a small word every 20 s, and the page is read again only when it moved. Not
+// while a window is open or a tick is saving.
+function useOthers(eventId: string | null, word: string | null, busy: boolean) {
+  const router = useRouter();
+  const now = useRef({ word, busy });
+  useEffect(() => {
+    now.current = { word, busy };
+  });
+  useEffect(() => {
+    if (!eventId || word === null) return;
+    const look = async () => {
+      if (document.visibilityState !== "visible" || now.current.busy) return;
+      const r = await fetch(`/api/pit/${eventId}/word`).catch(() => null);
+      if (!r?.ok) return;
+      const { word: fresh } = (await r.json()) as { word: string };
+      if (!now.current.busy && fresh !== now.current.word) router.refresh();
+    };
+    const t = setInterval(look, 20_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", look);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the word it compares with is read from the ref
+  }, [eventId, router]);
+}
+
 type Window = { kind: "line"; key: string } | { kind: "add" } | { kind: "paste" } | { kind: "event"; edit: boolean } | { kind: "print" } | { kind: "scan" } | null;
 
 // The Pit page: an event's spares and tools, each line ticked packed, checked by a second person and
 // back home. The lines are in sections; on a phone one is open at a time, and once it's all ticked the
 // next one with something left opens (Harel, 2026-12-25). On a computer they start open and each folds (Harel, 2026-12-26). Any team member ticks and edits lines; admins start and close events.
-export function PitView({ events, event, lines: saved, robots, noSpare = [], suggested, me }: { events: PitEvent[]; event: PitEvent | null; lines: PitLine[]; robots: PitRobot[]; noSpare?: { name: string; times: number; robotId: string }[]; suggested: string | null; me: string | null }) {
+export function PitView({ events, event, lines: saved, robots, noSpare = [], suggested, me, word = null }: { events: PitEvent[]; event: PitEvent | null; lines: PitLine[]; robots: PitRobot[]; noSpare?: { name: string; times: number; robotId: string; partId: string | null }[]; suggested: string | null; me: string | null; word?: string | null }) {
   const router = useRouter();
   const wide = useSyncExternalStore(onWide, isWide, () => false);
   const { canWork, canManage } = usePermissions();
@@ -51,7 +79,8 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
   const [left, setLeft] = useState(false);
   const [open, setOpen] = useState<Window>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [, start] = useTransition();
+  const [saving, start] = useTransition();
+  useOthers(event && !event.closed ? event.id : null, word, saving || open !== null);
   // A tick shows at once and is dropped if the save fails.
   const [lines, showTick] = useOptimistic(saved, (all: PitLine[], t: { key: string; what: Stage; tick: PitTick | undefined }) => all.map((l) => (l.key === t.key ? { ...l, ticks: { ...l.ticks, [t.what]: t.tick } } : l)));
 
@@ -75,12 +104,13 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const of = useMemo(() => ({ spares: lines.filter((l) => l.list === "spares"), tools: lines.filter((l) => l.list === "tools") }), [lines]);
-  const here = of[list];
+  const all = of[list];
+  const here = useMemo(() => atStage(all, stage), [all, stage]);
   const q = query.trim();
   const shown = here.filter((l) => (!left || !l.ticks[stage]) && (!q || finds(l, q)));
   // A section's counts are of all its lines, whatever is shown.
   const whole = useMemo(() => new Map(bySection(here).map((s) => [keyOf(s.name), { total: s.lines.length, done: ticked(s.lines, stage) }])), [here, stage]);
-  const own = here.filter((l) => !l.spare).map((l) => l.section);
+  const own = all.filter((l) => !l.spare).map((l) => l.section);
   const groups = bySection(shown);
   // Two columns on a wide screen, split by the lines in them and not by height: folding a section never moves another across.
   const lengths = groups.map((s) => whole.get(keyOf(s.name))!.total + 1);
@@ -97,7 +127,7 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
     setList(to);
     setStage(at);
     setQuery("");
-    setUnfolded(nextLeft(of[to], at));
+    setUnfolded(nextLeft(atStage(of[to], at), at));
   };
 
   // The open section was just finished: the next one opens, after its last tick was seen. Only when
@@ -185,7 +215,7 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
         />
       )}
       {event && open?.kind === "print" && <PrintSheet event={event} lines={lines} onDone={close} />}
-      {event && canEdit && open?.kind === "scan" && <PitScan lines={lines} stage={stage} onTick={(l, what) => void tick(l, what)} onClose={close} />}
+      {event && canEdit && open?.kind === "scan" && <PitScan lines={lines} noneYet={stage === "back" ? "It wasn't packed." : null} stage={stage} onTick={(l, what) => void tick(l, what)} onClose={close} />}
     </>
   );
 
@@ -267,8 +297,8 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
           value={list}
           onChange={(v) => pick(v, stage)}
           options={[
-            { value: "spares", label: `Spares ${ticked(of.spares, stage)}/${of.spares.length}` },
-            { value: "tools", label: `Tools ${ticked(of.tools, stage)}/${of.tools.length}` },
+            { value: "spares", label: `Spares ${ticked(of.spares, stage)}/${atStage(of.spares, stage).length}` },
+            { value: "tools", label: `Tools ${ticked(of.tools, stage)}/${atStage(of.tools, stage).length}` },
           ]}
         />
         <Segmented label="Tick" value={stage} onChange={(v) => pick(list, v)} options={STAGES.map((s) => ({ value: s.key, label: s.label }))} />
@@ -293,8 +323,8 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
           ))}
         </div>
       )}
-      {shown.length === 0 && !elsewhere.length && <p className="panel p-5 text-sm text-muted">{q ? "Nothing found." : here.length ? "Nothing left here." : list === "spares" ? "No spares yet. Set them on a part's Quantity line, or add one here." : "No tools yet."}</p>}
-      {canEdit && list === "tools" && here.length === 0 && (
+      {shown.length === 0 && !elsewhere.length && <p className="panel p-5 text-sm text-muted">{q ? "Nothing found." : here.length ? "Nothing left here." : all.length ? "Nothing was packed from this list." : list === "spares" ? "No spares yet. Set them on a part's Quantity line, or add one here." : "No tools yet."}</p>}
+      {canEdit && list === "tools" && all.length === 0 && (
         <button type="button" className="btn-primary min-h-11" onClick={addTeam}>
           Add the team&apos;s tool list
         </button>
@@ -345,7 +375,16 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
         <section className="panel space-y-1 p-4">
           <h2 className="text-sm font-semibold text-fg">Broke this season, no spare left</h2>
           {noSpare.map((p) => (
-            <Link key={`${p.robotId}:${p.name}`} href={`/robots/${p.robotId}/issues`} className="press flex min-h-9 items-center justify-between gap-3 text-sm hover:text-accent active:scale-[0.98]">
+            <Link
+              key={`${p.robotId}:${p.name}`}
+              href={`/robots/${p.robotId}/issues`}
+              onClick={(e) => {
+                if (!p.partId || e.metaKey || e.ctrlKey || e.shiftKey) return;
+                e.preventDefault();
+                void openPartWindow(p.partId);
+              }}
+              className="press flex min-h-9 items-center justify-between gap-3 text-sm hover:text-accent active:scale-[0.98]"
+            >
               <span dir="auto" translate="no" className="min-w-0 truncate font-semibold">{p.name}</span>
               <span className="shrink-0 text-muted tabular-nums">{p.times === 1 ? "Broke once" : `Broke ${p.times} times`}</span>
             </Link>

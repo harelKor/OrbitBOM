@@ -124,6 +124,7 @@ export function FoundItem({ item, categories, locations, pick, shelf, onOpenItem
   const picture = item.thumbUrl ?? cat?.imageUrl ?? null;
   const count = pick?.countOf(item.id) ?? 0;
   const max = pick?.maxOf(item) ?? 0;
+  const left = item.sheet ? item.inStock : onShelf(item); // what's there to take: not what systems hold
   // Where it is, as the zone's photo round its drawer (2026-12-30), on a line of its own under the name, as a
   // phone's row has no room for it beside Take. No photo: the map icon in the row, as before.
   const pictured = (!pick || !!pick.one?.place) && !!placeShot(locations, item.locationId);
@@ -141,7 +142,7 @@ export function FoundItem({ item, categories, locations, pick, shelf, onOpenItem
           </span>
           <span className="min-w-0">
             <span dir="auto" translate="no" className="line-clamp-3 leading-snug font-semibold break-words text-fg">{item.name}</span>
-            <span className={`block text-sm tabular-nums ${item.inStock > 0 ? "text-muted" : "text-bad"}`}>{`${formatStock(item.inStock, item.sheet)} ${item.sheet ? "sheets" : "in stock"}`}</span>
+            <span className={`block text-sm tabular-nums ${left > 0 ? "text-muted" : "text-bad"}`}>{item.sheet ? `${formatStock(left, true)} sheets` : `${left} on the shelf`}</span>
           </span>
         </button>
         {!pick && !pictured && <FindButton places={locations} placeId={item.locationId} />}

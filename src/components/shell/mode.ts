@@ -60,6 +60,8 @@ const WORK_PART_FIELDS = new Set([
   "postDone",
   "add",
   "fabricators",
+  "reason",
+  "notePhoto",
   "estMinutes",
   "actualMinutes",
   "stockCount",

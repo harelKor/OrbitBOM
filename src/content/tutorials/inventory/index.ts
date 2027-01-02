@@ -4,6 +4,7 @@ import browseInventory from "./browse-inventory";
 import changeStock from "./change-stock";
 import conditionsVariants from "./conditions-variants";
 import itemWindow from "./item-window";
+import lendItems from "./lend-items";
 import moveDeleteItems from "./move-delete-items";
 import pcStations from "./pc-stations";
 import robotInventory from "./robot-inventory";
@@ -23,5 +24,6 @@ export const tutorials: Tutorial[] = [
   pcStations,
   shortForSeason,
   robotInventory,
+  lendItems,
   moveDeleteItems,
 ];

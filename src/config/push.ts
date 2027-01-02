@@ -15,7 +15,7 @@ export const PUSH_KIND_INFO: Record<PushKind, { label: string; detail: string }>
   order: { label: "Parts to order", detail: "Bought parts were released and wait to be ordered." },
   late: { label: "Orders past their delivery date", detail: "Once a day: orders not here yet after their delivery date." },
   lends: { label: "Lends overdue", detail: "Parts lent out or borrowed are past their return date." },
-  issues: { label: "Robot issues", detail: "A repair job is given to you, or something broke on your system." },
+  issues: { label: "Robot issues", detail: "A repair job is given to you, its new part is ready, or something broke on your system." },
   onshape: { label: "Onshape year running low", detail: "The team has used 75% or 90% of the year's Onshape calls." },
   join: { label: "Join requests", detail: "Someone new asked to join the team." },
 };

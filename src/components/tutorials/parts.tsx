@@ -32,8 +32,9 @@ export function AudienceChips({ who, minutes }: { who: Audience[]; minutes?: num
 }
 
 // A tutorial as a row in a list: icon, title, summary, step count. `he`: its Hebrew copy (server
-// pages pass it; this file stays free of the Hebrew so the "?" window doesn't download it).
-export function TutorialRow({ t, he, showCategory = false }: { t: Tutorial; he?: TutorialHe; showCategory?: boolean }) {
+// pages pass it; this file stays free of the Hebrew so the "?" window doesn't download it). `showWho`:
+// whose it is, on another team's.
+export function TutorialRow({ t, he, showCategory = false, showWho = false }: { t: Tutorial; he?: TutorialHe; showCategory?: boolean; showWho?: boolean }) {
   const cat = categoryById(t.category);
   const videos = t.steps.filter((s) => videoOf(s.video)).length;
   return (
@@ -48,6 +49,7 @@ export function TutorialRow({ t, he, showCategory = false }: { t: Tutorial; he?:
         <Dual className="block font-semibold text-fg group-hover:text-accent dark:group-hover:text-[#8aa0ff]" en={t.title} he={he?.title} />
         <Dual className="mt-0.5 line-clamp-2 block text-sm text-muted" en={t.summary} he={he?.summary} />
         <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
+          {showWho && <AudienceChips who={t.who} />}
           {showCategory && cat && <span>{cat.title}</span>}
           <span className="tabular-nums">{t.steps.length} steps</span>
           {videos > 0 && (

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
-import { cableKey, countDone, stepKeys } from "@/lib/wiring/ticks";
+import { askConfirm } from "@/components/ui/useConfirm";
+import { countDone, isMade, nextStep, stepKeys } from "@/lib/wiring/ticks";
 import { cableGroups, canLines, pdpSides } from "@/lib/wiring/view";
 import type { Cable, WeightGroup } from "@/lib/wiring/types";
 import type { Weighed, WiringWeight } from "@/lib/wiring/weight";
@@ -21,6 +22,7 @@ export function BuildTab({ step }: { step: number }) {
   const done = count.done === count.of;
   const cables = s.c.flatMap((id) => data.cables.filter((c) => c.id === id));
   const last = done ? keys.map((k) => ticks[k]).sort((a, b) => b.at.localeCompare(a.at))[0] : null;
+  const next = nextStep(data, ticked, step);
   const arrow = "btn h-11 w-11 shrink-0 justify-center px-0 active:scale-[0.98] disabled:opacity-40";
   return (
     <div className="space-y-4">
@@ -71,16 +73,30 @@ export function BuildTab({ step }: { step: number }) {
       {tick && (
         <div className="sticky -bottom-4 -mx-4 -mb-4 flex gap-2 border-t border-line bg-surface/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
           {done ? (
-            <button type="button" className="btn h-11 flex-1 justify-center" onClick={() => tick(keys, false)}>
-              Not done
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn h-11 flex-1 justify-center active:scale-[0.98]"
+                onClick={async () => {
+                  if (await askConfirm({ title: "Is this step not done?", body: keys.length === 1 ? "Its tick goes." : `All ${keys.length} of its ticks go.`, confirm: "Not done" })) tick(keys, false);
+                }}
+              >
+                Not done
+              </button>
+              {next !== null && (
+                <button type="button" className="btn-primary h-11 flex-1 justify-center active:scale-[0.98]" onClick={() => toStep(next)}>
+                  {`Go to step ${next + 1}`}
+                </button>
+              )}
+            </>
           ) : (
             <button
               type="button"
               className="btn-primary h-11 flex-1 justify-center active:scale-[0.98]"
               onClick={() => {
                 tick(keys.filter((k) => !ticked.has(k)), true);
-                if (step < data.steps.length - 1) toStep(step + 1);
+                // A step a friend finished already is passed over: "Not done" used to come up under the same finger.
+                if (next !== null) toStep(next);
               }}
             >
               Step done
@@ -119,12 +135,13 @@ export function CablesTab() {
     <div className="space-y-5">
       <div className="space-y-2">
         <input type="search" className="input h-10 w-full" placeholder="Find a cable or channel" aria-label="Find a cable or channel" value={find} onChange={(e) => setFind(e.target.value)} />
+        <p className="text-xs text-muted">Tick a cable here once it&apos;s cut and crimped. Tick it in Build once it&apos;s in the robot.</p>
         <CutNote />
       </div>
       {groups.map((g) => (
         <section key={g.group} className="space-y-2">
           <Heading right={<Count cables={g.cables} ticked={ticked} />}>{g.bus ? <Bus name={g.group} /> : (GROUP[g.group] ?? g.group)}</Heading>
-          <CableList cables={g.cables} />
+          <CableList cables={g.cables} bench />
         </section>
       ))}
       {!groups.length && <p className="text-sm text-muted">No cable with that name.</p>}
@@ -133,10 +150,10 @@ export function CablesTab() {
 }
 
 const Count = ({ cables, ticked }: { cables: Cable[]; ticked: ReadonlySet<string> }) => {
-  const n = countDone(cables.map(cableKey), ticked);
+  const made = cables.filter((c) => isMade(c, ticked)).length;
   return (
-    <span className="text-xs text-subtle tabular-nums">
-      {n.done}/{n.of}
+    <span className="text-xs text-subtle tabular-nums" title="Made">
+      {made}/{cables.length}
     </span>
   );
 };
