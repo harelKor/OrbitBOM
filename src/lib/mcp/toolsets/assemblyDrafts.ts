@@ -2,14 +2,15 @@ import "server-only";
 import { z } from "zod";
 import { itemKey } from "@/lib/assembly/copies";
 import { ALL_NEW, emptyGuide, MAX_JOB, MAX_SENTENCE, MAX_SHOTS, type StepGuide } from "@/lib/assembly/guide";
-import { deleteStep, planSteps, reorderSteps, saveStep, StepError, type StepInput } from "@/lib/assembly/steps";
+import { deleteStep, planSteps, proposePictures, reorderSteps, saveStep, StepError, type StepInput } from "@/lib/assembly/steps";
 import { makeBook, stepTitle } from "@/lib/assembly/view";
 import { loadAssembly, type AssemblyStep } from "@/lib/data/assembly";
 import { ToolError, uuid, write } from "../registry";
 
 // Claude's first draft of a system's assembly steps (plan/assembly-steps.md, Harel 2026-12-25). It
 // writes drafts only: CAD approves or deletes each on the page, and a step they approved can't be
-// changed from here, but for what it waits for and its job (`plan`, Harel 2027-01-01). Meant for `npm run cad -- steps` (.claude/skills/assembly-steps), which works out
+// changed from here, but for what it waits for and its job (`plan`, Harel 2027-01-01) and new pictures of it,
+// which wait for CAD beside the old ones (`redraw`). Meant for `npm run cad -- steps` (.claude/skills/assembly-steps), which works out
 // the cameras and movements from the 3D.
 
 const vec = z.tuple([z.number(), z.number(), z.number()]);
@@ -46,6 +47,17 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_sub_assembly"), ref: z.string().max(60).optional(), before: z.string().optional(), name: z.string().trim().min(1).max(80), ...content }),
   z.object({ action: z.literal("add_system_step"), ref: z.string().max(60).optional(), before: z.string().optional(), system: uuid, ...content }),
   z.object({ action: z.literal("edit"), step: uuid, name: z.string().trim().min(1).max(80).optional(), ...content }),
+  z.object({
+    action: z.literal("redraw"),
+    step: uuid.describe("An approved step. What you leave out stays as it is now; shots are all of its pictures, not only the changed ones."),
+    title_he: content.title_he,
+    shots: z.array(shot).min(1).max(MAX_SHOTS),
+    tools: content.tools,
+    check: content.check,
+    warn: content.warn,
+    why: content.why,
+    flip: content.flip,
+  }),
   z.object({ action: z.literal("delete"), step: uuid }),
   z.object({ action: z.literal("reorder"), in: column, steps: z.array(z.string()).min(1).max(500).describe("Every step of the column in its new order (ids or refs). Approved steps keep their order among themselves.") }),
   z.object({
@@ -67,7 +79,7 @@ type Content = { [K in keyof typeof content]?: z.infer<(typeof content)[K]> };
 write(
   "draft_assembly_steps",
   { cap: "instruct", destructive: true },
-  "Write the first draft of a system's assembly steps (or, with system_id null, of the robot's own column): steps with pictures, and sub-assemblies with their parts. Everything it adds is a draft: only the CAD Team sees it on the Assembly page, and it counts for nothing, until they approve it there. It edits, deletes and moves drafts only; a step already approved is changed on the page, except that plan (what each step waits for, and its job on the build map) works on approved steps too and everyone sees it at once. Give every sentence in English and Hebrew. No torque values and no Loctite (the team doesn't want them). A sub-assembly's parts must be free (in no other sub-assembly). Changes apply in order.",
+  "Write the first draft of a system's assembly steps (or, with system_id null, of the robot's own column): steps with pictures, and sub-assemblies with their parts. Everything it adds is a draft: only the CAD Team sees it on the Assembly page, and it counts for nothing, until they approve it there. It edits, deletes and moves drafts only; a step already approved is changed on the page, with two exceptions: plan (what each step waits for, and its job on the build map) works on approved steps too and everyone sees it at once; redraw draws an approved step's pictures again (what somebody asked about, or what CAD changed: get_assembly_to_fix), and everyone keeps seeing the old ones until the CAD Team presses Use them on the page. Give every sentence in English and Hebrew. No torque values and no Loctite (the team doesn't want them). A sub-assembly's parts must be free (in no other sub-assembly). Changes apply in order.",
   z.object({ robot_id: uuid, system_id: uuid.nullable(), changes: z.array(change).min(1).max(300) }),
   async ({ robot_id, system_id, changes }, { member }) => {
     const data = await loadAssembly(robot_id, { drafts: true });
@@ -191,6 +203,12 @@ write(
           text: `Change draft "${stepTitle(book, old)}"${said(c) ? ` (${said(c)})` : ""}`,
           run: async (made) => void (await saveStep(robot_id, member.id, { ...input(made), systemId: old.systemId, subCode: old.subCode })),
         });
+      } else if (c.action === "redraw") {
+        const old = mine.get(c.step);
+        if (!old) throw new ToolError(`No step ${c.step} in ${place}.`);
+        if (old.draft) throw new ToolError(`"${stepTitle(book, old)}" is a draft: use edit.`);
+        const guide = guideOf(c, old.guide);
+        plan.push({ text: `New pictures for "${stepTitle(book, old)}" (${count(c.shots.length, "picture")}), for the CAD Team to look at`, run: () => proposePictures(robot_id, old.id, guide) });
       } else if (c.action === "delete") {
         const old = draftOf(c.step);
         const inner = old.kind === "sub" && old.subRef ? book.steps({ systemId: old.systemId, sub: old.subRef }) : [];
@@ -235,7 +253,7 @@ write(
           if (err instanceof StepError) throw new ToolError(err.message);
           throw err;
         }
-        return { applied: plan.length, steps: Object.fromEntries(made.steps), next: "Drafts are waiting on the Assembly page for the CAD Team to check, correct and approve." };
+        return { applied: plan.length, steps: Object.fromEntries(made.steps), next: "They are waiting on the Assembly page for the CAD Team to check, correct and approve." };
       },
     };
   },

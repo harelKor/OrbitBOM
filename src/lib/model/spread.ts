@@ -41,6 +41,17 @@ export async function fileBoxes(key: string): Promise<PartBoxes | null> {
   return out;
 }
 
+// The same, read once by this server: a file never changes under its name.
+const fileMemo = new Map<string, Promise<PartBoxes | null>>();
+export async function keptBoxes(key: string): Promise<PartBoxes | null> {
+  const read = fileMemo.get(key) ?? fileBoxes(key).catch(() => null);
+  fileMemo.set(key, read);
+  const got = await read;
+  if (!got) fileMemo.delete(key);
+  while (fileMemo.size > 500) fileMemo.delete(fileMemo.keys().next().value!);
+  return got;
+}
+
 // Each group's box, once per built model in this server's memory.
 const boxMemo = new Map<string, Promise<(Box | null)[]>>();
 const BOX_MEMO_MAX = 12;

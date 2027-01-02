@@ -133,5 +133,5 @@ export function SandboxAssembly() {
     };
   }, []);
   if (!data) return <p className="p-6 text-sm text-muted">Loading the sandbox…</p>;
-  return <Assembly robotId={ROBOT} robotName="Sandbox bot" data={data} builtAt="sandbox" canEdit canTick modelUrl={model} />;
+  return <Assembly robotId={ROBOT} robotName="Sandbox bot" data={data} builtAt="sandbox" canEdit canTick me={{ id: "me", name: "Noa" }} modelUrl={model} />;
 }

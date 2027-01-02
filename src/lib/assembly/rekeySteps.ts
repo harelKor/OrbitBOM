@@ -28,7 +28,7 @@ export async function rekeySteps(tx: Tx, systemId: string, moved: ReadonlyMap<st
   const free = await freeKeys(tx, sys.robotId, systemId, moved); // the robot's own column takes parts from any system
 
   const steps = await tx
-    .select({ id: assemblySteps.id, systemId: assemblySteps.systemId, partKeys: assemblySteps.partKeys, guide: assemblySteps.guide })
+    .select({ id: assemblySteps.id, systemId: assemblySteps.systemId, partKeys: assemblySteps.partKeys, guide: assemblySteps.guide, nextGuide: assemblySteps.nextGuide, drawnOf: assemblySteps.drawnOf })
     .from(assemblySteps)
     .where(or(eq(assemblySteps.systemId, systemId), and(isNull(assemblySteps.systemId), eq(assemblySteps.robotId, sys.robotId))))
     .orderBy(asc(assemblySteps.id))
@@ -37,9 +37,11 @@ export async function rekeySteps(tx: Tx, systemId: string, moved: ReadonlyMap<st
     const to = s.systemId ? moved : free;
     const partKeys = rekeyItems(s.partKeys, to);
     const guide = s.guide && rekeyGuide(s.guide, to);
-    if (JSON.stringify([partKeys, guide]) === JSON.stringify([s.partKeys, s.guide])) continue;
+    const nextGuide = s.nextGuide && rekeyGuide(s.nextGuide, to);
+    const drawnOf = s.drawnOf && Object.fromEntries(Object.entries(s.drawnOf).map(([item, was]) => [rekeyItem(item, to), was]));
+    if (JSON.stringify([partKeys, guide, nextGuide, drawnOf]) === JSON.stringify([s.partKeys, s.guide, s.nextGuide, s.drawnOf])) continue;
     // updatedAt: an editor open on the old keys must not save them back.
-    await tx.update(assemblySteps).set({ partKeys, guide, updatedAt: new Date() }).where(eq(assemblySteps.id, s.id));
+    await tx.update(assemblySteps).set({ partKeys, guide, nextGuide, drawnOf, updatedAt: new Date() }).where(eq(assemblySteps.id, s.id));
   }
 
   // Out first, then in: two parts that swapped ids would meet on one key otherwise.

@@ -49,6 +49,12 @@ export function published(data: AssemblyData): AssemblyData {
   };
 }
 
+// CAD's page: a step whose pictures Claude drew again shows the new ones, marked, until CAD takes them or
+// keeps the old ones (Harel, 2027-01-01). Everyone else's page never has them.
+export function withNext(data: AssemblyData): AssemblyData {
+  return { ...data, steps: data.steps.map(({ next, ...s }) => (next ? { ...s, guide: next, redrawn: true } : s)) };
+}
+
 export function makeBook(data: AssemblyData): Book {
   const names = new Map(data.subs.map((x) => [`${x.systemId}:${x.code}`, x.name]));
   const subName = (systemId: string, code: string) => names.get(`${systemId}:${code}`) ?? "Sub-assembly";

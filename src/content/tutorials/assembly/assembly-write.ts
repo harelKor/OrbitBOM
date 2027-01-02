@@ -107,6 +107,14 @@ Open each one, play it, and fix what's wrong with **Edit** (or **Delete** it). *
 **Robot A** and **Robot B** of a season share a guide: on a system with no steps, whose twin on the other robot has some, press **Copy Robot B's guide**. Its steps, sub-assemblies and pictures come as drafts to check, with the parts' own QA lines. Steps whose parts changed are listed above: each says which part isn't the same. Fix it with **Edit**, then **Approve**.`,
     },
     {
+      title: "Steps to look at",
+      body: `A yellow bar above the steps lists the approved ones that need you. Only the CAD Team sees it. Tap one to go there.
+
+- **Somebody asked about it**: a builder pressed **?** on a line. Under the line it says what wasn't clear, and who asked. Fix the picture with **Edit**; saving it clears the question. Nothing to fix? Press **Fixed**.
+- **Changed in CAD**: a part of the step has a new shape, moved, or comes in another amount since its pictures were drawn. Look at the pictures: **Still right**, or **Edit**.
+- **New pictures wait**: Claude drew the step's pictures again. You see the new ones, builders still the old. **Use them**, or **Keep the old ones**.`,
+    },
+    {
       title: "Reorder, edit, and finish",
       body: `Use **↑** and **↓** to move a step, **Edit** to change it, **Delete** to remove it (it asks first; it can't be undone). Press **Done editing** when you're finished.
 

@@ -10,7 +10,7 @@ describe("MCP tool list", async () => {
   const names = listTools().map((t) => t.name);
 
   it("registers every tool once", () => {
-    expect(names).toHaveLength(62);
+    expect(names).toHaveLength(63);
     expect(new Set(names).size).toBe(names.length);
     for (const n of ["list_statuses", "find_parts", "update_parts", "set_up_parts", "undo_batch", "adjust_stock", "set_inventory_info", "update_bom_from_onshape", "edit_drawing", "set_cots_info", "whoami"]) {
       expect(names).toContain(n);
@@ -29,7 +29,7 @@ describe("MCP tool list", async () => {
   const cad = { isAdmin: false, team: "cad" as const };
   const admin = { isAdmin: true, team: null };
   const tool = (n: string) => tools.find((t) => t.name === n)!;
-  const notForAll = new Set(["search_online_products", "wiring_upload_link", "get_print_files", "print_build_upload_link"]);
+  const notForAll = new Set(["search_online_products", "wiring_upload_link", "get_print_files", "print_build_upload_link", "get_assembly_to_fix"]);
 
   it("refuses every write to a member without a team, except CAD Review comments", () => {
     const open = new Set(["add_review_comment", "add_review_comments", "edit_review_comment", "reply_to_review_comment", "set_review_comment_status", "set_comment_design_review"]);
@@ -37,7 +37,7 @@ describe("MCP tool list", async () => {
       const args = t.name === "update_parts" ? { changes: { status: "Released" } } : t.name === "set_up_parts" ? { parts: [{}] } : t.name === "set_cots_info" ? { items: [{ links: [] }] } : {};
       expect(capabilityDenied(t, args, none), t.name).toBeTruthy();
     }
-    // Reads are everyone's, but the store search spends the team's web searches, print files may take an Onshape call, and an upload link is a write's first half.
+    // Reads are everyone's, but the store search spends the team's web searches, print files may take an Onshape call, an upload link is a write's first half, and what to fix in the steps is for who writes them.
     for (const t of tools.filter((t) => !t.write && !notForAll.has(t.name))) expect(capabilityDenied(t, {}, none), t.name).toBeNull();
   });
 

@@ -10,7 +10,7 @@ export default tutorial({
   category: "assembly",
   title: "Follow the Assembly guide",
   summary:
-    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and a card for each step, with a short film of the parts flying out of its parts tray into place, and the tools.",
+    "The Assembly page is the robot's build guide: the robot in 3D as far as it is built, and a card for each step, with a short film of the parts flying out of its parts tray into place, and the tools.",
   who: ["everyone"],
   minutes: 4,
   keywords: [
@@ -43,6 +43,10 @@ export default tutorial({
     "which drawer",
     "parts tray",
     "what can we build now",
+    "what should i build",
+    "i'm free",
+    "instructions not clear",
+    "can't see the picture",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
   help: ["/robots/*/assembly"],
@@ -52,11 +56,11 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
   steps: [
     {
       title: "Open Assembly and look at the robot",
-      body: `In the left panel press **Assembly**. It opens on the whole robot: on top the robot in 3D, each system in its own colour (inside a system, each sub-assembly). Hover a part to see which system it belongs to; click or tap it to jump to the step that uses it.
+      body: `In the left panel press **Assembly**. It opens on the whole robot as far as it is built: what is built is solid, what can be built now is orange, and the rest is see-through. Hover a part to see its step; click or tap it to go there.
 
-**CAD colours** shows the robot in Onshape's colours instead; **Assembly** brings the system colours back.`,
+The bar under it is the whole build. Drag it back to see how the robot got here, or forward to see what comes; **Play** shows it built step by step. **CAD colours** shows the robot finished, in Onshape's colours; **Build** goes back.`,
       video: "assembly-guide/1",
-      shot: "PC. Left panel: click Assembly; the 3D robot in system colours; hover one part so its system's name shows; switch to CAD colours and back to Assembly.",
+      shot: "PC. Left panel: click Assembly; the robot filling in; hover one part so its step's name shows; drag the bar back and forward, press Play; switch to CAD colours and back to Build.",
     },
     {
       title: "Pick a system or a sub-assembly",
@@ -64,7 +68,7 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
 
 A system whose steps are in **jobs** opens into them, its sub-assemblies among them, in the order they are built. A line runs from each job to the ones that wait for it: two that stand side by side can be built side by side. An orange dot is **Ready to build**, a green one with a check is done, and under the others it says which parts are missing or which job comes first. Tap a job to see only its steps; tap the system to see them all.
 
-**Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
+**Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step. **I'm free**, beside it, gives you one job: its parts are here, nobody is on it, and the most work waits for it. **Take it** opens it with your name on its first step; **Another** shows the next one.
 
 A step with the layers icon is a whole sub-assembly, one with the cube icon a whole system. Opened, it lists its own steps with a tick on each one done and how far it has got, and **Open** goes into them: build it first, then it goes in here whole.`,
       video: "assembly-guide/2",
@@ -89,10 +93,18 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
 
 The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there.
 
+Inside a job or a sub-assembly the 3D stays in its place and the steps' lines scroll beside it (under it on a phone): the line in orange is the one the 3D shows. Scroll to go on, or press Play to see all of it as one film.
+
 Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",
       shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; pause it, drag the bar back and forth, tap its second line; tap a screw in the Parts tray, look at its picture and close it.",
       phone: true,
+    },
+    {
+      title: "Something isn't clear? Press ?",
+      body: `Every line of a step has a **?** beside it. Press it and pick what's wrong: **Can't see it**, **Which part?**, **Doesn't fit** or **Wrong order**. That's all: the CAD Team sees it on that line, with your name, and the picture gets fixed.
+
+The **?** stays orange on your phone until they fix it. Got it after all? Press it again, then **It's clear now**.`,
     },
     {
       title: "See what you can build now, and what's missing",
@@ -111,7 +123,7 @@ The **Parts** tray on each step is also a checklist: tick the box in a tile's co
     },
     {
       title: "See the whole thing, and how it moves",
-      body: `The 3D on top shows the robot, system or sub-assembly finished. Tap a part there to jump to the step that uses it.
+      body: `The 3D on top shows the robot or the system as far as it is built; **CAD colours** shows it finished. Tap a part there to jump to the step that uses it.
 
 **Move it** shows how the mechanism should move, if the CAD has it. Then try the real one: it should move the same way, with nothing rubbing.
 

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { saveApart } from "@/lib/assembly/apartSave";
 import { copyGuide } from "@/lib/assembly/copyGuideSave";
-import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepChangedError, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
+import type { AskKind } from "@/lib/assembly/asks";
+import { answerAsks, approveSteps, askAbout, deleteStep, fillStills, picturesHold, reorderSteps, saveStep, settlePictures, StepChangedError, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
 import { renameSub } from "@/lib/assembly/subs";
 import type { Live } from "@/lib/assembly/live";
 import { liveAfterTick, liveWorking } from "@/lib/assembly/liveRead";
@@ -92,6 +93,29 @@ export async function fillAssemblyStills(robotId: string, id: string, stills: Pa
   await requireCapability("instruct");
   await fillStills(robotId, id, stills);
   return {};
+}
+
+// "?" on a picture's sentence, or taken back (`kind` null): any member with a team, on a robot open to them.
+export async function askAboutStep(robotId: string, id: string, shot: string, kind: AskKind | null): Promise<StepResult> {
+  return run(robotId, async () => {
+    const member = await requireCapability("work");
+    if (!isUuid(id) || typeof shot !== "string") throw new StepError("Unknown step.");
+    const mine = await myAccess(); // null: every project is open
+    if (mine && !mine.open.has(robotId)) throw new StepError("Unknown robot.");
+    await askAbout(robotId, member.id, id, shot, kind);
+  });
+}
+
+// CAD's answers: what was asked about a picture is fixed; the pictures Claude drew again are used or dropped;
+// a step whose parts changed still shows them right.
+export async function settleStep(robotId: string, id: string, what: { fixed: string } | { pictures: "use" | "keep" } | { still: "right" }): Promise<StepResult> {
+  return run(robotId, async () => {
+    await requireCapability("instruct");
+    if (!isUuid(id) || !what || typeof what !== "object") throw new StepError("Unknown step.");
+    if ("fixed" in what) await answerAsks(robotId, id, String(what.fixed));
+    else if ("pictures" in what) await settlePictures(robotId, id, what.pictures === "use");
+    else await picturesHold(robotId, id);
+  });
 }
 
 // The pair's other robot's guide, into a system here (null: the robot's own column) that has no steps yet.

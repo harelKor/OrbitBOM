@@ -1,13 +1,14 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, assemblyWorking, robots, systems, type StepCamera } from "@/db/schema";
+import { assemblyAsks, assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, assemblyWorking, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
 import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { deleteToTrash } from "@/lib/trash";
+import { changedShots, isAskKind, type AskKind } from "./asks";
 import { itemKey } from "./copies";
-import { cleanCamera, cleanGuide, cleanJob, LOOK, stillKeys, type StepGuide, type Words } from "./guide";
+import { cleanCamera, cleanGuide, cleanJob, LOOK, shotsOf, stillKeys, type StepGuide, type Words } from "./guide";
 import { nextCode, SUB_CODE } from "./groups";
 import { stepMore, stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
@@ -123,7 +124,8 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     stepRefs,
     camera: cleanCamera(input.camera),
     imageKey: input.imageKey,
-    ...(guide !== undefined && { guide }),
+    // Saved by somebody who looked: pictures that waited are in it or dropped, and what CAD changes counts from now.
+    ...(guide !== undefined && { guide, nextGuide: null, drawnOf: null }),
     ...(needs !== undefined && { needs }),
     ...(input.job !== undefined && { job: cleanJob(input.job) }),
     updatedAt: new Date(),
@@ -149,7 +151,8 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
       const alive = old.stepRefs.length ? new Set((await tx.select({ id: assemblySteps.id }).from(assemblySteps).where(inArray(assemblySteps.id, old.stepRefs))).map((r) => r.id)) : new Set<string>();
       const changed = !same(old.partKeys, partKeys) || !same(old.stepRefs.filter((r) => alive.has(r)), stepRefs) || (!!had && !same(had, sub!.keys));
       const ticks = changed ? await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, old.id)).returning({ id: assemblyTicks.stepId }) : [];
-      const kept = stillKeys({ imageKey: values.imageKey, guide: guide === undefined ? old.guide : guide });
+      const kept = stillKeys({ imageKey: values.imageKey, guide: guide === undefined ? old.guide : guide, nextGuide: guide === undefined ? old.nextGuide : null });
+      if (guide !== undefined) await closeAsks(tx, old.id, changedShots(old, { ...values, id: old.id, guide }));
       return { id: old.id, subRef: old.subRef, unticked: ticks.length > 0, unused: stillKeys(old).filter((k) => !kept.includes(k)) };
     });
     // Only once the step is saved without them.
@@ -245,7 +248,7 @@ export async function approveSteps(robotId: string, ids: string[]): Promise<numb
 // where there is none yet, one in an older look (LOOK in guide.ts), or one of what the picture showed
 // before (`sigs`, stillSig). `was`: the still this browser had for each, so an old page never puts its own
 // over a newer one. A still sent and not kept goes from R2 again.
-export type FilledStills = { shots: Record<string, string>; ok?: string | null; bad?: string | null; sigs?: Record<string, string>; was?: Record<string, string | null>; flipSig?: string; flipWas?: string | null };
+export type FilledStills = { shots: Record<string, string>; ok?: string | null; bad?: string | null; sigs?: Record<string, string>; was?: Record<string, string | null>; flipSig?: string; flipWas?: string | null; next?: boolean }; // next: of the pictures that wait for CAD
 export async function fillStills(robotId: string, id: string, got: FilledStills) {
   const good = (k: unknown) => (typeof k === "string" && STILL_PATH.test(k) ? k : null);
   const sent = [...Object.values(got.shots ?? {}), got.ok, got.bad].flatMap((k) => good(k) ?? []);
@@ -257,8 +260,9 @@ export async function fillStills(robotId: string, id: string, got: FilledStills)
       .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
       .where(and(eq(assemblySteps.id, id), ofRobot(robotId)))
       .for("update", { of: assemblySteps });
-    if (!s?.step.guide) return sent;
-    const g = structuredClone(s.step.guide);
+    const from = got.next ? s?.step.nextGuide : s?.step.guide;
+    if (!s || !from) return sent;
+    const g = structuredClone(from);
     for (const x of g.shots) {
       const key = good(got.shots?.[x.id]);
       const sig = sigOf(got.sigs?.[x.id]);
@@ -268,17 +272,87 @@ export async function fillStills(robotId: string, id: string, got: FilledStills)
     const [ok, bad] = [good(got.ok), good(got.bad)];
     const flipSig = sigOf(got.flipSig);
     if (f && ok && bad && (!f.okKey || !f.badKey || f.look !== LOOK || (flipSig && flipSig !== f.sig && got.flipWas === f.okKey))) Object.assign(f, { okKey: ok, badKey: bad, look: LOOK, sig: flipSig });
-    const imageKey = g.shots[0]?.imageKey ?? s.step.imageKey;
-    await tx.update(assemblySteps).set({ guide: g, imageKey }).where(eq(assemblySteps.id, id));
-    const kept = stillKeys({ imageKey, guide: g });
+    const now = got.next ? { imageKey: s.step.imageKey, guide: s.step.guide, nextGuide: g } : { imageKey: g.shots[0]?.imageKey ?? s.step.imageKey, guide: g, nextGuide: s.step.nextGuide };
+    await tx.update(assemblySteps).set(now).where(eq(assemblySteps.id, id));
+    const kept = stillKeys(now);
     return [...stillKeys(s.step), ...sent].filter((k) => !kept.includes(k));
   });
   for (const key of new Set(old)) if (!(await usedStill(key))) await deleteObject(key).catch(() => {});
 }
 
+// ---------- What builders ask, and pictures drawn again (Harel, 2027-01-01) ----------
+
+const closeAsks = async (tx: Tx, stepId: string, shots?: string[]) => {
+  if (shots && !shots.length) return;
+  await tx.update(assemblyAsks).set({ closedAt: new Date() }).where(and(eq(assemblyAsks.stepId, stepId), isNull(assemblyAsks.closedAt), shots && inArray(assemblyAsks.shotId, shots)));
+};
+async function lockStep(tx: Tx, robotId: string, id: string) {
+  const [s] = await tx.select({ step: assemblySteps }).from(assemblySteps).leftJoin(systems, eq(systems.id, assemblySteps.systemId)).where(and(eq(assemblySteps.id, id), ofRobot(robotId))).for("update", { of: assemblySteps });
+  if (!s) throw new StepError("That step is gone. Reload the page.");
+  return s.step;
+}
+
+// "?" on a picture's sentence: one open answer a member and a picture, so another one takes its place.
+// `kind` null takes it back.
+export async function askAbout(robotId: string, memberId: string, id: string, shot: string, kind: AskKind | null) {
+  if (kind !== null && !isAskKind(kind)) throw new StepError("Unknown question.");
+  await db.transaction(async (tx) => {
+    const s = await lockStep(tx, robotId, id);
+    if (s.draft || !shotsOf(s).some((x) => x.id === shot)) throw new StepError("That picture changed meanwhile. Reload the page.");
+    await tx.delete(assemblyAsks).where(and(eq(assemblyAsks.stepId, id), eq(assemblyAsks.shotId, shot), eq(assemblyAsks.memberId, memberId), isNull(assemblyAsks.closedAt)));
+    if (kind) await tx.insert(assemblyAsks).values({ stepId: id, shotId: shot, memberId, kind });
+  });
+}
+
+// CAD's "Fixed": what was asked about this picture is answered (the part was moved, somebody was shown).
+export async function answerAsks(robotId: string, id: string, shot: string) {
+  await db.transaction(async (tx) => {
+    await lockStep(tx, robotId, id);
+    await closeAsks(tx, id, [shot]);
+  });
+}
+
+// An approved step's pictures drawn again: they wait for CAD, and everyone else builds from the old ones.
+export async function proposePictures(robotId: string, id: string, next: StepGuide) {
+  const guide = cleanGuide(next);
+  const unused = await db.transaction(async (tx) => {
+    const s = await lockStep(tx, robotId, id);
+    if (s.draft) throw new StepError("That step is a draft: change it itself.");
+    if (!guide?.shots.length) throw new StepError("No pictures.");
+    await tx.update(assemblySteps).set({ nextGuide: guide, updatedAt: new Date() }).where(eq(assemblySteps.id, id));
+    const kept = stillKeys({ ...s, nextGuide: guide });
+    return stillKeys(s).filter((k) => !kept.includes(k));
+  });
+  for (const key of unused) await deleteObject(key).catch(() => {});
+}
+
+// CAD's answer to them: everyone's from now, or dropped. Used, what was asked about a picture that is
+// another one now is answered.
+export async function settlePictures(robotId: string, id: string, use: boolean) {
+  const unused = await db.transaction(async (tx) => {
+    const s = await lockStep(tx, robotId, id);
+    if (!s.nextGuide) throw new StepError("Those pictures aren't waiting any more. Reload the page.");
+    const first = s.nextGuide.shots[0];
+    const now = use ? { guide: s.nextGuide, camera: first?.camera ?? s.camera, imageKey: first ? first.imageKey : s.imageKey } : { guide: s.guide, camera: s.camera, imageKey: s.imageKey };
+    await tx.update(assemblySteps).set({ ...now, nextGuide: null, ...(use && { drawnOf: null }), updatedAt: new Date() }).where(eq(assemblySteps.id, id));
+    if (use) await closeAsks(tx, id, changedShots(s, { ...now, id }));
+    const kept = stillKeys(now);
+    return stillKeys(s).filter((k) => !kept.includes(k));
+  });
+  for (const key of unused) await deleteObject(key).catch(() => {});
+}
+
+// "Still right": CAD looked at a step whose parts changed, and its pictures hold. Counts from now (drawnSave.ts).
+export async function picturesHold(robotId: string, id: string) {
+  await db.transaction(async (tx) => {
+    await lockStep(tx, robotId, id);
+    await tx.update(assemblySteps).set({ drawnOf: null }).where(eq(assemblySteps.id, id));
+  });
+}
+
 // Whether any step still shows it: a key a browser sends could name another step's.
 async function usedStill(key: string): Promise<boolean> {
-  const [hit] = await db.select({ id: assemblySteps.id }).from(assemblySteps).where(or(eq(assemblySteps.imageKey, key), sql`${assemblySteps.guide}::text like ${`%${key}%`}`)).limit(1);
+  const [hit] = await db.select({ id: assemblySteps.id }).from(assemblySteps).where(or(eq(assemblySteps.imageKey, key), sql`${assemblySteps.guide}::text like ${`%${key}%`}`, sql`${assemblySteps.nextGuide}::text like ${`%${key}%`}`)).limit(1);
   return !!hit;
 }
 
@@ -305,7 +379,7 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
 // entry is purged (Harel, 2026-12-21: written guides are hours of work).
 export async function deleteStep(robotId: string, memberId: string | null, id: string) {
   const [s] = await db
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide, nextGuide: assemblySteps.nextGuide, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));

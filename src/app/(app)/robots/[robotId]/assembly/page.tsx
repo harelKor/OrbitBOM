@@ -4,6 +4,7 @@ import { can } from "@/components/shell/mode";
 import { db } from "@/db";
 import { robots } from "@/db/schema";
 import { guideOffers } from "@/lib/assembly/copyGuideSave";
+import { withNext } from "@/lib/assembly/view";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { loadAssembly } from "@/lib/data/assembly";
 import { getMode } from "@/lib/mode";
@@ -28,5 +29,5 @@ export default async function AssemblyPage({ params }: { params: Promise<{ robot
     canEdit ? guideOffers(robotId) : {},
   ]);
   if (!robot) notFound();
-  return <Assembly robotId={robotId} robotName={robot.name} data={data} builtAt={builtAt} canEdit={canEdit} canTick={can(mode, "work")} me={{ id: member.id, name: member.name }} offers={offers} />;
+  return <Assembly robotId={robotId} robotName={robot.name} data={canEdit ? withNext(data) : data} builtAt={builtAt} canEdit={canEdit} canTick={can(mode, "work")} me={{ id: member.id, name: member.name }} offers={offers} />;
 }

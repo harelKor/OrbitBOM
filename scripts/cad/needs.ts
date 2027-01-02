@@ -124,7 +124,7 @@ export async function liveNeeds(sys: System, { from, out, apply, send }: { from?
   const said = steps.map((s) => ({ step: s.id, needs: needs.get(s.id), ...(!s.column && jobs.length && { job: s.job }) }));
   if (out) writeFileSync(out, JSON.stringify(said, null, 1));
   if (!send) return;
-  const args = { robot_id: system.robotId, system_id: system.id, changes: [{ action: "plan", steps: said }] };
+  const args = { robot_id: system.robotId, system_id: system.id, ai_name: "Claude Opus 5.6", changes: [{ action: "plan", steps: said }] };
   const plan = await call<{ confirm_token: string | null; preview: { changes: string[] } }>("draft_assembly_steps", args);
   console.log(`\n${plan.preview.changes.join("\n")}`);
   if (!apply || !plan.confirm_token) return console.log("Nothing sent. Add --apply to send it.");
